@@ -479,7 +479,8 @@ window.MT_DB=(function(){
     $('upText').textContent=shown===0?'NEXT':String(shown); $('upSub').textContent=(shown===1?'bout ahead':'bouts ahead')+' · '+matLabel+(onNow?' · 1 on the mat now':'');
     $('winText').textContent=rng(early,eta+half); $('etaLbl').textContent='Window · best guess'; $('etaText').textContent=fmt(eta);
     const started=MIDS().some(m=>onMat(m).length);   // GO NOW needs today's meet, and either the meet under way or the leave-by time reached
-    $('noteText').textContent=pre+(live?('Mat '+mss(M.dur)+' + setup '+mss(M.gap)+' = '+pace.toFixed(1)+' min/bout'+(M.measured?' ('+M.nd+' timed)':' (early estimate)')+'; mat free ~'+fmt(anchor)):('No bouts logged on this mat; assuming first whistle '+fmt(start0)+' at '+pace.toFixed(1)+' min/bout'))+'; '+shown+' bout'+(shown===1?'':'s')+' still ahead of him'+(onNow?' (including the one on the mat)':'')+'.'+((today&&(started||now>=early-20)&&(shown<=5||early<=now+20||fl[0].t<=now+fl[0].pace))?' GO NOW.'+(shown>5?' He could be up as early as '+fmt(early)+'.':''):'');
+    const drv=+MEET.drive||0, lead=Math.max(20,drv+5);   // GO NOW lead: drive time + 5 min, never under 20
+    $('noteText').textContent=pre+(live?('Mat '+mss(M.dur)+' + setup '+mss(M.gap)+' = '+pace.toFixed(1)+' min/bout'+(M.measured?' ('+M.nd+' timed)':' (early estimate)')+'; mat free ~'+fmt(anchor)):('No bouts logged on this mat; assuming first whistle '+fmt(start0)+' at '+pace.toFixed(1)+' min/bout'))+'; '+shown+' bout'+(shown===1?'':'s')+' still ahead of him'+(onNow?' (including the one on the mat)':'')+'.'+((today&&(started||now>=early-lead)&&(shown<=5||early<=now+lead||fl[0].t<=now+fl[0].pace))?' GO NOW.'+(shown>5?' He could be up as early as '+fmt(early)+'.':''):((today&&drv)?' Leave by '+fmt(early-drv)+' ('+drv+' min drive).':''));
     logGuess(gk,eta,half,{ahead,pace:Math.round(pace*100)/100,mat:tm}); renderScore(gk);
   }
 
@@ -694,7 +695,7 @@ window.MT_DB=(function(){
   async function loadMeetsIdx(){ if(!db) return; try{ const ms=await db.collection('meets').get(); ms.docs.forEach(d=>{ meetsIdx[d.id]=d.data()||{}; }); }catch(e){} }
   async function switchMeet(id){
     const c=meetsIdx[id]; if(!c||!c.mats){ toast('No roster stored for '+id); return; }
-    MEET={id:c.id||id,title:c.title,start:c.start,track:c.track,prior:c.prior||null,startWt:c.startWt||null,startAt:c.startAt||null,work:c.work||null}; MATS=c.mats; adoptPrior();
+    MEET={id:c.id||id,title:c.title,start:c.start,track:c.track,prior:c.prior||null,startWt:c.startWt||null,startAt:c.startAt||null,work:c.work||null,drive:c.drive||null}; MATS=c.mats; adoptPrior();
     cacheMeet();
     state={}; glog={}; buildRoster(); loadLocal(); renderAll();
     if(db){ try{ const snap=await db.collection(BOUTS()).get(); mergeSnap(snap); const gs=await db.collection(GLOG()).get(); gs.docs.forEach(d=>{ glog[d.id]=d.data(); }); mirror(); }catch(e){} subscribe(); renderAll(); }
@@ -724,6 +725,7 @@ window.MT_DB=(function(){
     const matBlocks=n=>Array.from({length:n},(_,q)=>{ const id='m'+(q+1); const mat=mats[id]||{name:'Mat '+(q+1),sections:[]}; return '<div style="border-top:1px solid var(--line);padding-top:8px">'+(window.claude?'<label>'+esc(mat.name)+' sheet photo(s) <input type="file" id="nm-ph-'+id+'" accept="image/*" multiple></label>':'')+'<label>'+esc(mat.name)+' sheet (one bout per line: weight, Eagle name | opponent name; "## Varsity" starts a section)<textarea id="nm-'+id+'" placeholder="## JV&#10;85  Colton Licht | Gemonie Abney">'+esc(rosterText(mat))+'</textarea></label></div>'; }).join('');
     let h='<h3>'+(ex?'Edit meet':'New meet')+'</h3><div class="g"><label>Opponent / title <input id="nm-title" value="'+esc(ex?ex.title:'Eagle vs ')+'"></label><label>Date <input type="date" id="nm-date" value="'+esc(ex?ex.id:iso)+'"'+(ex?' disabled':'')+'></label>'
       +'<label>FloWrestling links (optional: paste the JV and Varsity event links) <input id="nm-flo" placeholder="https://www.flowrestling.org/events/..." value="'+esc(ex&&ex.flo?ex.flo.map(x=>'https://www.flowrestling.org/events/'+x).join(' '):'')+'"></label><label>Scheduled start <input type="time" id="nm-start" value="'+esc(ex?ex.start:'16:30')+'"></label><label>Starting weight class (blank = lightest) <input type="number" id="nm-startwt" min="60" max="300" value="'+esc(ex&&ex.startWt?ex.startWt:'')+'" placeholder="e.g. 110"></label>'
+      +'<label>Drive time from home (min) <input type="number" id="nm-drive" min="0" max="180" value="'+esc(ex&&ex.drive?ex.drive:'')+'" placeholder="e.g. 15"></label>'
       +'<label>Number of mats <select id="nm-nmats">'+[1,2,3,4,5,6].map(n=>'<option value="'+n+'"'+(n===nMats?' selected':'')+'>'+n+'</option>').join('')+'</select></label></div>'
       +'<div id="nm-ocr" class="hint" style="font-size:12px;color:var(--muted)">'+(window.claude?'Snap or pick a photo per mat; the rows appear below for a quick check. ':'Type or paste one bout per line. ')+'Mats with an empty sheet are fine.</div>'
       +'<div id="nm-mats">'+matBlocks(nMats)+'</div>'
@@ -739,7 +741,7 @@ window.MT_DB=(function(){
         if(!total&&!t.dataset.confirmed){ t.dataset.confirmed='1'; t.textContent='No bouts yet — create anyway? (add sheets later via Meets → Edit)'; return; }
         if(window.MT_DB&&window.MT_NEEDPIN&&!window.MT_NEEDPIN()){ toast('View only: PIN needed to make changes'); return; }
         const firstWith=Object.keys(parsed).find(k=>parsed[k].sections.some(s=>s.bouts.length))||'m1';
-        const doc={id,title:$('nm-title').value.trim()||('Meet '+id),start:$('nm-start').value||'16:30',startWt:+$('nm-startwt').value||null,startAt:ex?ex.startAt||null:null,work:ex?ex.work||null:null,mats:parsed,prior:pr,flo:[...new Set([...((($('nm-flo')||{}).value)||'').matchAll(/events\/([A-Za-z0-9]{10,})/g)].map(x=>x[1]))],track:ex?ex.track:(firstWith+'|0'),summary:ex?ex.summary||null:null,updatedAtMs:Date.now()};
+        const doc={id,title:$('nm-title').value.trim()||('Meet '+id),start:$('nm-start').value||'16:30',startWt:+$('nm-startwt').value||null,drive:+$('nm-drive').value||null,startAt:ex?ex.startAt||null:null,work:ex?ex.work||null:null,mats:parsed,prior:pr,flo:[...new Set([...((($('nm-flo')||{}).value)||'').matchAll(/events\/([A-Za-z0-9]{10,})/g)].map(x=>x[1]))],track:ex?ex.track:(firstWith+'|0'),summary:ex?ex.summary||null:null,updatedAtMs:Date.now()};
         const findTrack=name=>{ for(const m of Object.keys(doc.mats)){ const i=doc.mats[m].sections.flatMap(s=>s.bouts).findIndex(b=>b[1]===name||b[2]===name); if(i>=0) return m+'|'+i; } return null; };
         const keep=findTrack('Oliver Swenson'); if(keep) doc.track=keep;
         if(!db){ $('nm-preview').textContent='Sign in to save a meet.'; toast('Not signed in'); return; }
@@ -912,7 +914,7 @@ window.MT_DB=(function(){
     try{ const sn=await db.collection('meets').doc(MEET.id).get(); if(!sn||sn.exists===false) return; const x=sn.data(); if(!x||!x.mats) return;
       const old=meetsIdx[MEET.id]||{}; if((x.updatedAtMs||0)<=(old.updatedAtMs||0)) return;
       const floChanged=JSON.stringify(x.flo||[])!==JSON.stringify(old.flo||[]); meetsIdx[MEET.id]=x;
-      MEET={id:MEET.id,title:x.title,start:x.start,track:x.track,prior:x.prior||null,startWt:x.startWt||null,startAt:x.startAt||null,work:x.work||null};
+      MEET={id:MEET.id,title:x.title,start:x.start,track:x.track,prior:x.prior||null,startWt:x.startWt||null,startAt:x.startAt||null,work:x.work||null,drive:x.drive||null};
       if(JSON.stringify(x.mats)!==JSON.stringify(MATS)) MATS=x.mats; adoptPrior();
       cacheMeet();
       buildRoster(); if(floChanged){ try{ floSubscribe(); }catch(e){} } try{ floRoster(); }catch(e){} try{ applyFlo(); }catch(e){} renderAll(); toast('Meet updated');
@@ -927,7 +929,7 @@ window.MT_DB=(function(){
       let cur=c&&c.id?c.id:null;
       { const t=todayId(); if(meetsIdx[t]) cur=t; else if(!cur||cur<t||!meetsIdx[cur]){ const up=Object.keys(meetsIdx).filter(i=>i>t).sort()[0]; if(up) cur=up; } }   // open today's meet by itself; otherwise the next one coming up
       if(c&&c.mats&&!meetsIdx[c.id]){ meetsIdx[c.id]=c; }   // older full-config doc
-      if(cur&&meetsIdx[cur]&&meetsIdx[cur].mats&&(cur!==MEET.id||JSON.stringify(meetsIdx[cur].mats)!==JSON.stringify(MATS))){ const x=meetsIdx[cur]; MEET={id:x.id||cur,title:x.title,start:x.start,track:x.track,prior:x.prior||null,startWt:x.startWt||null,startAt:x.startAt||null,work:x.work||null}; MATS=x.mats; cacheMeet(); state={}; glog={}; buildRoster(); loadLocal(); renderAll(); }
+      if(cur&&meetsIdx[cur]&&meetsIdx[cur].mats&&(cur!==MEET.id||JSON.stringify(meetsIdx[cur].mats)!==JSON.stringify(MATS))){ const x=meetsIdx[cur]; MEET={id:x.id||cur,title:x.title,start:x.start,track:x.track,prior:x.prior||null,startWt:x.startWt||null,startAt:x.startAt||null,work:x.work||null,drive:x.drive||null}; MATS=x.mats; cacheMeet(); state={}; glog={}; buildRoster(); loadLocal(); renderAll(); }
       else if(cur===MEET.id&&meetsIdx[cur]&&meetsIdx[cur].prior&&!MEET.prior){ MEET.prior=meetsIdx[cur].prior; }
     }catch(e){}
     adoptPrior(); cacheMeet(); renderAll();
@@ -939,5 +941,5 @@ window.MT_DB=(function(){
 })();
 </script>
 
-<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Nov 23 12:17 PM</div>
+<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 2 4:45 PM</div>
 </body></html>
