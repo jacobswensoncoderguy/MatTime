@@ -53,5 +53,15 @@ const alerts=p=>p.evaluate(()=>document.getElementById('alertState').textContent
     ok(!m.hidden&&m.rows.length===2&&/Match 1 · 110 lb vs Maxwell Mason.*#25.*18 ahead.*showing above/.test(m.rows[0])&&/Match 2 · 110 lb vs Cole Fletcher.*ahead/.test(m.rows[1])&&/#25/.test(s.lbl)&&/18/.test(s.up)&&a.log.errors.length===0,'two matches listed, board still on #25: '+JSON.stringify(m.rows)+' | board '+s.lbl+' '+s.up+' '+s.win);
     await a.page.click('#multi button:nth-of-type(2)'); await a.page.waitForTimeout(800); s=await snap(a.page); m=await multi(a.page); ok(/#50/.test(s.lbl)&&/showing above/.test(m.rows[1])&&a.log.blocked.filter(b=>/rest\/v1/.test(b)).length===0,'tap switches the board to match 2 with no store write: '+s.lbl+' '+s.up+' '+s.win); await a.ctx.close();
     a=await open({mode:'replay',meet:'2026-12-02',T,meetPatch:{drive:null},wait:4000}); m=await multi(a.page); ok(m.hidden&&m.rows.length===0,'one match: list hidden'); await a.ctx.close(); }
+  // 13. phone location: at the meet -> no GO NOW, no leave-by, no alert request; away -> route starts from the phone; switched off -> never asked
+  { const T=ms('2026-12-02T16:50:00-07:00'), venue={name:'Victory Middle School',lat:43.5833,lon:-116.4054};
+    const init=(lat,lon,off)=>'try{localStorage.setItem("mt.home",JSON.stringify({name:"Home",lat:43.73,lon:-116.29}));localStorage.setItem("mt.ttkey","k");'+(off?'localStorage.setItem("mt.loc","0");':'')+'}catch(e){} window.__geo=0; Object.defineProperty(navigator,"geolocation",{configurable:true,value:{getCurrentPosition:function(ok){ window.__geo++; ok({coords:{latitude:'+lat+',longitude:'+lon+'}}); }}});';
+    const drv=p=>p.evaluate(()=>document.getElementById('driveState').textContent+' | '+document.getElementById('driveSub').textContent+' | geo '+window.__geo);
+    a=await open({mode:'replay',meet:'2026-12-02',T,meetPatch:{drive:44,venue},init:init(43.5834,-116.4050),tt:{secs:2610},wait:7000}); s=await snap(a.page); let d=await drv(a.page);
+    ok(!s.go&&/You are at the meet/.test(s.note)&&!/GO NOW|Leave by/.test(s.note)&&/You are at the meet/.test(d)&&a.log.ntfy.length===0&&a.log.errors.length===0,'phone at the meet: no GO NOW, no alert request: '+d+' || '+s.note.slice(-60)); await a.ctx.close();
+    a=await open({mode:'replay',meet:'2026-12-02',T,meetPatch:{drive:44,venue},init:init(43.66,-116.35),tt:{secs:1200},wait:7000}); s=await snap(a.page); d=await drv(a.page);
+    ok(/Drive: 20 min · live traffic from here/.test(d)&&!/You are at the meet/.test(s.note),'phone on the road: drive counted from the phone: '+d); await a.ctx.close();
+    a=await open({mode:'replay',meet:'2026-12-02',T,meetPatch:{drive:44,venue},init:init(43.5834,-116.4050,true),tt:{secs:2610},wait:7000}); s=await snap(a.page); d=await drv(a.page);
+    ok(/geo 0/.test(d)&&s.go,'location switched off: never asked, GO NOW as before: '+d); await a.ctx.close(); }
   console.log(fails?'FAILED '+fails:'ALL OK'); await close(); process.exit(fails?1:0);
 })().catch(e=>{ console.error(e); process.exit(2); });

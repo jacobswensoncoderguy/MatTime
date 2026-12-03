@@ -456,7 +456,7 @@ window.MT_DB=(function(){
     if(qm){ const Mq=qm===tm?M:matModel(qm,r0); const lv=!!Mq.live; const t=lv?Math.max(Mq.free,now):now;
       $('upText').textContent=lv?'1':'NEXT'; $('upSub').textContent=(lv?'bout ahead · ':'')+MATS[qm].name+(lv?' · 1 on the mat now':' · on deck');
       $('winText').textContent=rng(now,t+2); $('etaLbl').textContent='Any minute · best guess'; $('etaText').textContent=fmt(t);
-      $('noteText').textContent=pre+(today?'GO NOW. ':'')+'Set as next on '+MATS[qm].name+(lv?'; mat free ~'+fmt(t):'')+'.';
+      $('noteText').textContent=pre+((today&&!atMeet())?'GO NOW. ':'')+'Set as next on '+MATS[qm].name+(lv?'; mat free ~'+fmt(t):'')+'.';
       logGuess(gk,t,2,{ahead:lv?1:0,pace:Math.round(pace*100)/100,mat:qm}); renderScore(gk); return; }
     const secOf=[]; MATS[tm].sections.forEach((sec,si)=>sec.bouts.forEach(()=>secOf.push(si)));
     const O=order(tm); const P=i=>O.indexOf(i); const PN=P(N);
@@ -483,7 +483,7 @@ window.MT_DB=(function(){
     $('winText').textContent=rng(early,eta+half); $('etaLbl').textContent='Window · best guess'; $('etaText').textContent=fmt(eta);
     const started=MIDS().some(m=>onMat(m).length);   // GO NOW needs today's meet, and either the meet under way or the leave-by time reached
     const drv=driveMin(), lead=Math.max(20,drv+5);   // GO NOW lead: drive time + 5 min, never under 20
-    $('noteText').textContent=pre+(live?('Mat '+mss(M.dur)+' + setup '+mss(M.gap)+' = '+pace.toFixed(1)+' min/bout'+(M.measured?' ('+M.nd+' timed)':' (early estimate)')+'; mat free ~'+fmt(anchor)):('No bouts logged on this mat; assuming first whistle '+fmt(start0)+' at '+pace.toFixed(1)+' min/bout'))+'; '+shown+' bout'+(shown===1?'':'s')+' still ahead of him'+(onNow?' (including the one on the mat)':'')+'.'+((today&&(started||now>=early-lead)&&(shown<=5||early<=now+lead||fl[0].t<=now+fl[0].pace))?' GO NOW.'+(shown>5?' He could be up as early as '+fmt(early)+'.':''):((today&&drv)?' Leave by '+fmt(early-drv)+' ('+drv+' min drive'+(driveIsLive()?', live traffic':'')+').':''));
+    $('noteText').textContent=pre+(live?('Mat '+mss(M.dur)+' + setup '+mss(M.gap)+' = '+pace.toFixed(1)+' min/bout'+(M.measured?' ('+M.nd+' timed)':' (early estimate)')+'; mat free ~'+fmt(anchor)):('No bouts logged on this mat; assuming first whistle '+fmt(start0)+' at '+pace.toFixed(1)+' min/bout'))+'; '+shown+' bout'+(shown===1?'':'s')+' still ahead of him'+(onNow?' (including the one on the mat)':'')+'.'+(atMeet()?' You are at the meet.':(today&&(started||now>=early-lead)&&(shown<=5||early<=now+lead||fl[0].t<=now+fl[0].pace))?' GO NOW.'+(shown>5?' He could be up as early as '+fmt(early)+'.':''):((today&&drv)?' Leave by '+fmt(early-drv)+' ('+drv+' min drive'+(driveIsLive()?', live traffic':'')+').':''));
     logGuess(gk,eta,half,{ahead,pace:Math.round(pace*100)/100,mat:tm}); renderScore(gk);
   }
 
@@ -578,7 +578,7 @@ window.MT_DB=(function(){
   // GO NOW: a banner nobody can miss, the tab title, and a phone notification (if allowed) the first time it trips for this wrestler
   let goSent='', goHide='';
   function goCheck(){
-    const note=$('noteText').textContent||'', on=/GO NOW/.test(note)&&!/^(DONE|LIVE)$/.test($('upText').textContent)&&MEET.id===todayId();
+    const note=$('noteText').textContent||'', on=/GO NOW/.test(note)&&!/^(DONE|LIVE)$/.test($('upText').textContent)&&MEET.id===todayId()&&!(locOn()&&!HERE&&navigator.geolocation&&Date.now()-PAGE0<8000);   // with location on, wait a few seconds for the phone's position before alerting
     let el=$('goBanner'); if(!el){ el=document.createElement('div'); el.id='goBanner'; el.style.cssText='position:fixed;left:0;right:0;top:0;z-index:999;background:#d00;color:#fff;font:800 28px/1.2 system-ui;text-align:center;padding:calc(env(safe-area-inset-top,0px) + 16px) 10px 16px;display:none'; el.addEventListener('click',()=>{ goHide=el.dataset.k||''; el.style.display='none'; }); document.body.appendChild(el); }
     const who=$('boardLbl').textContent.split(' · ')[0], txt='GO NOW · '+who+' · '+$('upText').textContent+' '+$('upSub').textContent.split(' · ')[0]+' · '+$('winText').textContent;
     const k=MEET.id+'|'+$('track').value; el.dataset.k=k; el.style.display=(on&&goHide!==k)?'block':'none'; el.innerHTML=esc(txt)+'<div style="font:600 13px system-ui;opacity:.85;margin-top:4px">tap to hide</div>'; document.title=on?'GO NOW · Mat Time':'Mat Time';
@@ -606,28 +606,36 @@ window.MT_DB=(function(){
   async function ttGeo(q,key,near){ const r=await fetch('https://api.tomtom.com/search/2/search/'+encodeURIComponent(q)+'.json?limit=1&countrySet=US'+(near&&near.lat!=null?'&lat='+near.lat+'&lon='+near.lon:'')+'&key='+encodeURIComponent(key)); if(!r.ok) throw new Error((r.status===403||r.status===401)?'TomTom did not accept the key':'address lookup failed ('+r.status+')'); const j=await r.json(); const x=j.results&&j.results[0]; if(!x) throw new Error('address not found'); return {name:q,lat:x.position.lat,lon:x.position.lon,label:((x.poi&&x.poi.name)?x.poi.name+', ':'')+((x.address&&x.address.freeformAddress)||q)}; }
   // Meet location with nobody typing it: "Eagle at X" is at X Middle School, anything else is a home meet at Eagle Middle School. Looked up once per meet on this phone; a location saved on the meet wins.
   const venueGuess=()=>{ const m=/(?:\bat\b|@)\s+([A-Za-z .&'-]+?)(?=\s*[\/·,(]|\s+-|$)/i.exec(MEET.title||''); return ((m&&m[1].trim())||'Eagle')+' Middle School, Idaho'; };
+  // This phone's location (asked only on meet day, kept on the phone, sent only to TomTom as the start of the route): once the phone is at the meet, no GO NOW and no leave-by.
+  let HERE=null; const PAGE0=Date.now();
+  const locOn=()=>lsGet('mt.loc')!=='0'&&!!homeOf();
+  const miles=(a,b)=>{ const R=3958.8, r=x=>x*Math.PI/180, dl=r(b.lat-a.lat), dn=r(b.lon-a.lon); const q=Math.sin(dl/2)**2+Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dn/2)**2; return 2*R*Math.asin(Math.sqrt(q)); };
+  const hereOk=()=>!!(HERE&&Date.now()-HERE.at<600000);
+  const atMeet=()=>{ const v=venueNow(); return !!(hereOk()&&v&&v.lat!=null&&miles(HERE,v)<=0.35); };
+  function locPoll(){ if(!locOn()||!navigator.geolocation||MEET.id!==todayId()) return; try{ navigator.geolocation.getCurrentPosition(p=>{ const was=atMeet(); HERE={lat:p.coords.latitude,lon:p.coords.longitude,at:Date.now()}; if(atMeet()!==was&&!$('modal').classList.contains('open')) renderAll(); },()=>{},{enableHighAccuracy:false,maximumAge:60000,timeout:15000}); }catch(e){} }
   let venueBusy='';
   function venueNow(){ const v=MEET.venue; if(v&&v.lat!=null) return v; let c=null; try{ c=JSON.parse(lsGet('mt.venue.'+MEET.id)||'null'); }catch(e){} const g=venueGuess(); if(c&&c.lat!=null&&c.q===g) return c;
     const k=ttKey(), h=homeOf(), mid=MEET.id; if(k&&h&&venueBusy!==mid+g){ venueBusy=mid+g; ttGeo(g,k,h).then(r=>{ lsSet('mt.venue.'+mid,JSON.stringify({q:g,name:r.label||g,lat:r.lat,lon:r.lon,guess:true})); if(MEET.id===mid){ renderAll(); liveDrive(true); } }).catch(()=>{}); } return null; }
   const liveOk=()=>!!(LIVE&&LIVE.meet===MEET.id&&LIVE.min!=null&&Date.now()-LIVE.at<900000);
   const driveIsLive=liveOk;
-  const driveMin=()=>liveOk()?LIVE.min:(+MEET.drive||0);
+  const driveMin=()=>atMeet()?0:liveOk()?LIVE.min:(+MEET.drive||0);
   async function liveDrive(force){ const h=homeOf(), k=ttKey(), v=venueNow(); if(!h||!k||!v||v.lat==null||liveBusy) return; if(MEET.id!==todayId()&&!force) return; if(!force&&LIVE&&LIVE.meet===MEET.id&&Date.now()-LIVE.at<270000) return;
     liveBusy=true; const mid=MEET.id;
-    try{ const pts=h.lat+','+h.lon+':'+v.lat+','+v.lon; let r=await fetch('https://api.tomtom.com/routing/1/calculateRoute/'+pts+'/json?traffic=true&travelMode=car&key='+encodeURIComponent(k)); if(!r.ok){ const r2=await fetch('https://api.tomtom.com/maps/orbis/routing/calculateRoute/'+pts+'/json?apiVersion=2&traffic=live&key='+encodeURIComponent(k)).catch(()=>null); if(r2&&r2.ok) r=r2; } if(!r.ok) throw new Error((r.status===403||r.status===401)?'TomTom did not accept the key':'TomTom answered '+r.status); const j=await r.json(); const sm=j.routes[0].summary; if(!(sm.travelTimeInSeconds>0)) throw new Error('no route');
-      LIVE={meet:mid,min:Math.ceil(sm.travelTimeInSeconds/60),delay:Math.round((sm.trafficDelayInSeconds||0)/60),mi:sm.lengthInMeters/1609.34,at:Date.now(),err:null}; }
+    try{ if(atMeet()){ liveBusy=false; return; } const o=hereOk()?HERE:h; const pts=o.lat+','+o.lon+':'+v.lat+','+v.lon; let r=await fetch('https://api.tomtom.com/routing/1/calculateRoute/'+pts+'/json?traffic=true&travelMode=car&key='+encodeURIComponent(k)); if(!r.ok){ const r2=await fetch('https://api.tomtom.com/maps/orbis/routing/calculateRoute/'+pts+'/json?apiVersion=2&traffic=live&key='+encodeURIComponent(k)).catch(()=>null); if(r2&&r2.ok) r=r2; } if(!r.ok) throw new Error((r.status===403||r.status===401)?'TomTom did not accept the key':'TomTom answered '+r.status); const j=await r.json(); const sm=j.routes[0].summary; if(!(sm.travelTimeInSeconds>0)) throw new Error('no route');
+      LIVE={meet:mid,from:o===h?'home':'here',min:Math.ceil(sm.travelTimeInSeconds/60),delay:Math.round((sm.trafficDelayInSeconds||0)/60),mi:sm.lengthInMeters/1609.34,at:Date.now(),err:null}; }
     catch(e){ LIVE=Object.assign((LIVE&&LIVE.meet===mid)?LIVE:{meet:mid,min:null,at:Date.now()},{err:String(e.message||e)}); if(LIVE.min==null) LIVE.at=Date.now(); }
     liveBusy=false; if(!$('modal').classList.contains('open')) renderAll(); else renderDrive(); }
   function renderDrive(){ const el=$('drive'); if(!el) return; const h=homeOf(), k=ttKey(), v=venueNow(), typed=+MEET.drive||0; let t,d,live=false;
-    if(liveOk()){ live=true; t='Drive: '+LIVE.min+' min · live traffic'; d=LIVE.mi.toFixed(1)+' mi to '+((v&&v.name)||'the meet')+(LIVE.delay>0?' · traffic adds '+LIVE.delay+' min':'')+' · checked '+clock(LIVE.at).replace(/:\d\d /,' '); }
+    if(atMeet()){ live=true; t='You are at the meet'; d='Leave and drive alerts are off while this phone is here.'; }
+    else if(liveOk()){ live=true; t='Drive: '+LIVE.min+' min · live traffic'+(LIVE.from==='here'?' from here':''); d=LIVE.mi.toFixed(1)+' mi to '+((v&&v.name)||'the meet')+(LIVE.delay>0?' · traffic adds '+LIVE.delay+' min':'')+' · checked '+clock(LIVE.at).replace(/:\d\d /,' '); }
     else { t=typed?('Drive: '+typed+' min (typed in, not live)'):'Drive time: not set';
       d=!k?'Add a free TomTom key for live traffic.':!h?'Add your home address for live traffic.':(!v||v.lat==null)?'Finding the meet location…':(LIVE&&LIVE.meet===MEET.id&&LIVE.err)?('Live traffic failed: '+LIVE.err+'.'):MEET.id!==todayId()?'Live traffic is checked on meet day.':'Checking live traffic…'; }
     $('driveState').textContent=t; $('driveSub').textContent=d; el.className='alerts'+(live?'':' idle'); $('driveSet').textContent=(h&&k)?'Change':'Set up'; }
   function openDrive(){ const h=homeOf(), v=venueNow();
-    showDlg('<h3>Drive time</h3><div class="g"><label>Home address (stays on this phone) <input id="dv-home" autocomplete="street-address" value="'+esc(h?h.name:'')+'" placeholder="Street, city, state"></label><label>TomTom key (free at developer.tomtom.com, stays on this phone) <input id="dv-key" autocomplete="off" autocapitalize="off" value="'+esc(ttKey())+'"></label></div><div class="hint" id="dv-msg" style="font-size:12px;color:var(--muted)">Meet location: '+esc(v&&v.name?v.name:venueGuess()+' (looked up from the meet title)')+'</div><div class="acts"><button type="button" data-back="1">Close</button><button type="button" class="save" data-save="1">Save and check</button></div>',
+    showDlg('<h3>Drive time</h3><div class="g"><label>Home address (stays on this phone) <input id="dv-home" autocomplete="street-address" value="'+esc(h?h.name:'')+'" placeholder="Street, city, state"></label><label>TomTom key (free at developer.tomtom.com, stays on this phone) <input id="dv-key" autocomplete="off" autocapitalize="off" value="'+esc(ttKey())+'"></label><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="dv-loc" style="width:auto"'+(lsGet('mt.loc')!=='0'?' checked':'')+'> Use this phone\'s location on meet day (stops leave alerts once you arrive)</label></div><div class="hint" id="dv-msg" style="font-size:12px;color:var(--muted)">Meet location: '+esc(v&&v.name?v.name:venueGuess()+' (looked up from the meet title)')+'</div><div class="acts"><button type="button" data-back="1">Close</button><button type="button" class="save" data-save="1">Save and check</button></div>',
     async e=>{ const b=e.target.closest('button'); if(!b) return; if(b.dataset.back){ closeDlg(); return; }
       if(b.dataset.save){ const key=ttClean($('dv-key').value), q=$('dv-home').value.trim(); if(!key||!q){ $('dv-msg').textContent='Both the address and the key are needed.'; return; } if(/YOUR|API.?KEY|HERE/i.test(key)){ $('dv-msg').textContent='That is TomTom\'s sample link with a placeholder, not your key. In TomTom, open API & SDK Keys, My Keys, and copy the key itself (about 32 letters and numbers).'; return; } if(/[\/:.?]/.test(key)){ $('dv-msg').textContent='That is a web address, not the key. In TomTom, open API & SDK Keys, My Keys, and copy the key itself (about 32 letters and numbers).'; return; } $('dv-key').value=key; b.disabled=true; $('dv-msg').textContent='Looking up the address…';
-        try{ const cur=homeOf(); const g=(cur&&cur.name===q&&cur.lat!=null)?cur:await ttGeo(q,key,MEET.venue); lsSet('mt.ttkey',key); lsSet('mt.home',JSON.stringify(g)); LIVE=null; closeDlg(); toast('Home saved'+(g.label?': '+g.label:'')); renderAll(); liveDrive(true); }
+        try{ const cur=homeOf(); const g=(cur&&cur.name===q&&cur.lat!=null)?cur:await ttGeo(q,key,MEET.venue); lsSet('mt.ttkey',key); lsSet('mt.home',JSON.stringify(g)); lsSet('mt.loc',$('dv-loc').checked?'1':'0'); if(!$('dv-loc').checked) HERE=null; LIVE=null; closeDlg(); toast('Home saved'+(g.label?': '+g.label:'')); renderAll(); locPoll(); liveDrive(true); }
         catch(err){ b.disabled=false; $('dv-msg').textContent='Could not save: '+(err.message||err); } } }); }
   function renderAlerts(){
     const box=$('alerts'), a=$('alertState'), sub=$('alertSub'), btn=$('alertTest'); if(!box) return; const tid=todayId(); let cls='', t, d, bl='Send test alert';
@@ -880,7 +888,7 @@ window.MT_DB=(function(){
   setInterval(()=>{ MIDS().forEach(m=>{ const M=matModel(m,0); const c=$('clk-'+m); if(c&&M.live) c.textContent=mss(nowMin()-M.live.x.start); }); project(); renderStatus(); },1000);
   setInterval(cfgSync,15000);
   $('multi').addEventListener('click',e=>{ const b=e.target.closest('button'); if(b&&b.dataset.v&&b.dataset.v!==$('track').value) selectTrack(b.dataset.v,($('boardLbl').textContent.split(' · ')[0]||'').trim()); });
-  $('driveSet').addEventListener('click',openDrive); setInterval(()=>liveDrive(false),30000); setTimeout(()=>liveDrive(false),4000);
+  $('driveSet').addEventListener('click',openDrive); setInterval(()=>liveDrive(false),30000); setTimeout(()=>liveDrive(false),4000); setInterval(locPoll,60000); setTimeout(locPoll,2500);
 
   // Flo auto-advance: a bout that shows a winner on FloWrestling is marked done, so "bouts ahead" stays right without tapping.
   const FLO='https://prod-web-api.flowrestling.org/api/event-hub/';
@@ -995,5 +1003,5 @@ window.MT_DB=(function(){
 })();
 </script>
 
-<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 2 6:00 PM</div>
+<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 2 6:05 PM</div>
 </body></html>
