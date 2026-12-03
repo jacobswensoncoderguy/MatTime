@@ -777,17 +777,46 @@ window.MT_DB=(function(){
       if(t.dataset.edit) openNewMeet(MEET.id);
     });
   }
+  // Photo reader for the public site: on-device OCR (Tesseract.js, loaded on first use), table rows split at the widest gap.
+  function loadTess(){ if(window.Tesseract) return Promise.resolve(window.Tesseract); return new Promise((res,rej)=>{ const s=document.createElement('script'); s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'; s.onload=()=>res(window.Tesseract); s.onerror=()=>rej(new Error('photo reader did not load, check signal')); document.head.appendChild(s); }); }
+  function shrinkImg(f){ return new Promise((res,rej)=>{ const u=URL.createObjectURL(f); const im=new Image(); im.onload=()=>{ const k=Math.min(1,2400/Math.max(im.width,im.height)); const c=document.createElement('canvas'); c.width=Math.round(im.width*k); c.height=Math.round(im.height*k); c.getContext('2d').drawImage(im,0,0,c.width,c.height); URL.revokeObjectURL(u); res(c); }; im.onerror=()=>{ URL.revokeObjectURL(u); rej(new Error('could not open the photo')); }; im.src=u; }); }
+  function ocrRows(lines){
+    const out=[]; const isWt=t=>/^(\d{2,3}|HVY|HWT)$/i.test(t);
+    lines.forEach(L=>{
+      const w=(L.words||[]).filter(x=>x.text&&x.text.trim()&&!/^[|_\-–—.:,]+$/.test(x.text.trim())).sort((a,b)=>a.bbox.x0-b.bbox.x0); if(!w.length) return;
+      const txt=w.map(x=>x.text.trim()).join(' ');
+      let wi=w.findIndex((x,i)=>i<3&&isWt(x.text.replace(/[^\w]/g,'')));
+      if(wi<0){ if(/varsity|junior|\bjv\b|exhibition/i.test(txt)&&w.length<=5) out.push('## '+txt.replace(/[^\w\s()]/g,'').trim()); return; }
+      const wt=w[wi].text.replace(/[^\w]/g,'').toUpperCase(); const names=w.slice(wi+1); if(!names.length) return;
+      let cut=-1, big=0; for(let i=0;i<names.length-1;i++){ const g=names[i+1].bbox.x0-names[i].bbox.x1; if(g>big){ big=g; cut=i; } }
+      const h=Math.max(8,(names[0].bbox.y1-names[0].bbox.y0)); let L1=names, R1=[];
+      if(cut>=0&&big>h*1.5){ L1=names.slice(0,cut+1); R1=names.slice(cut+1); }
+      else { const tag=names.findIndex(x=>/^\(.*\)$/.test(x.text.trim())); if(tag>=0&&tag<names.length-1){ L1=names.slice(0,tag+1); R1=names.slice(tag+1); } }
+      out.push(wt+'  '+L1.map(x=>x.text.trim()).join(' ')+' | '+R1.map(x=>x.text.trim()).join(' '));
+    });
+    return out;
+  }
+  async function ocrLocal(files,target,say){
+    say('Loading the photo reader… (first time only, ~10 s)'); const T=await loadTess(); let fi=0;
+    const worker=await T.createWorker('eng',1,{logger:m=>{ if(m.status==='recognizing text') say('Reading photo '+(fi+1)+' of '+files.length+'… '+Math.round(m.progress*100)+'%'); }});
+    const rows=[];
+    try{ for(fi=0;fi<files.length;fi++){ const c=await shrinkImg(files[fi]); const {data}=await worker.recognize(c); rows.push(...ocrRows(data.lines||[])); } }
+    finally{ try{ await worker.terminate(); }catch(e){} }
+    if(!rows.length){ say('No bout rows found in the photo. Try a straight-on, well-lit shot, or type the sheet.'); return; }
+    $(target).value=rows.join('\n');
+    say('Read '+rows.length+' row'+(rows.length===1?'':'s')+' from '+files.length+' photo'+(files.length===1?'':'s')+'. Pick every page of a sheet at once. Check names and the | split, then Save.');
+  }
   function openNewMeet(editId){
     const ex=editId?meetsIdx[editId]:null; const pr=ex?(ex.prior||priorsFromHistory()):priorsFromHistory();
     const today=new Date(); const iso=today.getFullYear()+'-'+String(today.getMonth()+1).padStart(2,'0')+'-'+String(today.getDate()).padStart(2,'0');
     const mats=ex?ex.mats:{m1:{name:'Mat 1',sections:[]},m2:{name:'Mat 2',sections:[]}}; const nMats=Object.keys(mats).length;
-    const matBlocks=n=>Array.from({length:n},(_,q)=>{ const id='m'+(q+1); const mat=mats[id]||{name:'Mat '+(q+1),sections:[]}; return '<div style="border-top:1px solid var(--line);padding-top:8px">'+(window.claude?'<label>'+esc(mat.name)+' sheet photo(s) <input type="file" id="nm-ph-'+id+'" accept="image/*" multiple></label>':'')+'<label>'+esc(mat.name)+' sheet (one bout per line: weight, Eagle name | opponent name; "## Varsity" starts a section)<textarea id="nm-'+id+'" placeholder="## JV&#10;85  Colton Licht | Gemonie Abney">'+esc(rosterText(mat))+'</textarea></label></div>'; }).join('');
+    const matBlocks=n=>Array.from({length:n},(_,q)=>{ const id='m'+(q+1); const mat=mats[id]||{name:'Mat '+(q+1),sections:[]}; return '<div style="border-top:1px solid var(--line);padding-top:8px">'+'<label>'+esc(mat.name)+' sheet photo(s) <input type="file" id="nm-ph-'+id+'" accept="image/*" multiple></label>'+'<label>'+esc(mat.name)+' sheet (one bout per line: weight, Eagle name | opponent name; "## Varsity" starts a section)<textarea id="nm-'+id+'" placeholder="## JV&#10;85  Colton Licht | Gemonie Abney">'+esc(rosterText(mat))+'</textarea></label></div>'; }).join('');
     let h='<h3>'+(ex?'Edit meet':'New meet')+'</h3><div class="g"><label>Opponent / title <input id="nm-title" value="'+esc(ex?ex.title:'Eagle vs ')+'"></label><label>Date <input type="date" id="nm-date" value="'+esc(ex?ex.id:iso)+'"'+(ex?' disabled':'')+'></label>'
       +'<label>FloWrestling links (optional: paste the JV and Varsity event links) <input id="nm-flo" placeholder="https://www.flowrestling.org/events/..." value="'+esc(ex&&ex.flo?ex.flo.map(x=>'https://www.flowrestling.org/events/'+x).join(' '):'')+'"></label><label>Scheduled start <input type="time" id="nm-start" value="'+esc(ex?ex.start:'16:30')+'"></label><label>Starting weight class (blank = lightest) <input type="number" id="nm-startwt" min="60" max="300" value="'+esc(ex&&ex.startWt?ex.startWt:'')+'" placeholder="e.g. 110"></label>'
       +'<label>Meet location (leave blank: found from the title) <input id="nm-venue" value="'+esc(ex&&ex.venue&&ex.venue.name?ex.venue.name:'')+'" placeholder="e.g. Victory Middle School, Meridian ID"></label>'
       +'<label>Drive time from home (min, used when live traffic is off) <input type="number" id="nm-drive" min="0" max="180" value="'+esc(ex&&ex.drive?ex.drive:'')+'" placeholder="e.g. 15"></label>'
       +'<label>Number of mats <select id="nm-nmats">'+[1,2,3,4,5,6].map(n=>'<option value="'+n+'"'+(n===nMats?' selected':'')+'>'+n+'</option>').join('')+'</select></label></div>'
-      +'<div id="nm-ocr" class="hint" style="font-size:12px;color:var(--muted)">'+(window.claude?'Snap or pick a photo per mat; the rows appear below for a quick check. ':'Type or paste one bout per line. ')+'Mats with an empty sheet are fine.</div>'
+      +'<div id="nm-ocr" class="hint" style="font-size:12px;color:var(--muted)">'+'Snap or pick a photo per mat (or type one bout per line); the rows appear below for a quick check. '+'Mats with an empty sheet are fine.</div>'
       +'<div id="nm-mats">'+matBlocks(nMats)+'</div>'
       +'<div class="warn" style="border-color:var(--line)">Starting assumptions from history: '+(pr.all?'mat '+mss(pr.all.dur)+' + setup '+mss(pr.all.gap)+' per bout (pooled over '+pr.all.n+' mat-meets) · ':'')+'first whistle '+(pr.slip>=0?'+':'')+pr.slip+' min. Replaced by live numbers as bouts are timed.</div>'
       +'<div id="nm-preview" class="hint" style="font-size:12px;color:var(--muted)"></div>'
@@ -815,7 +844,7 @@ window.MT_DB=(function(){
     const prev=()=>{ const n=+$('nm-nmats').value; const parts=[]; for(let q=1;q<=n;q++){ const el=$('nm-m'+q); if(!el) continue; const a=parseRoster(el.value); parts.push('Mat '+q+' '+a.reduce((x,s)=>x+s.bouts.length,0)+' bouts / '+a.length+' section'+(a.length===1?'':'s')); } $('nm-preview').textContent='Parsed: '+parts.join(' · '); };
     const ocr=async(fileInput,target)=>{
       const files=[...fileInput.files||[]]; if(!files.length) return;
-      const sample=await window.claude?.use?.('sample'); if(!sample){ $('nm-ocr').textContent='Photo reading needs the Claude viewer; type the sheet instead.'; return; }
+      const sample=window.claude?await window.claude.use?.('sample'):null; if(!sample){ fileInput.disabled=true; try{ await ocrLocal(files,target,(m)=>{ $('nm-ocr').textContent=m; }); prev(); }catch(e){ $('nm-ocr').textContent='Photo read failed ('+(e.message||e)+'); try a sharper photo or type it.'; } fileInput.disabled=false; fileInput.value=''; return; }
       $('nm-ocr').textContent='Reading '+files.length+' photo'+(files.length===1?'':'s')+'… (10–60 s)'; fileInput.disabled=true;
       const prompt='These photos are a middle-school wrestling dual-meet bout sheet, one or more pages in order. Transcribe EVERY row into exactly this text format, nothing else:\n'
         +'## <section label>   (a line like this whenever the sheet shows a heading such as Varsity, Junior Varsity, JV, or a new table; if there is no heading use "## Bouts")\n'
@@ -1004,5 +1033,5 @@ window.MT_DB=(function(){
 })();
 </script>
 
-<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 2 6:15 PM</div>
+<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 3 4:50 PM</div>
 </body></html>
