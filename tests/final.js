@@ -36,5 +36,14 @@ const alerts=p=>p.evaluate(()=>document.getElementById('alertState').textContent
     a=await open({mode:'replay',meet:'2026-12-02',T:ms('2026-12-02T16:34:00-07:00'),meetPatch:{drive:44}}); s=await snap(a.page); ok(!s.go&&/Leave by \d+:\d\d PM \(44 min drive\)/.test(s.note),'Dec 2 4:34 PM, 44 min drive: '+s.note.slice(-40)); await a.ctx.close();
     const fm=fx('meets').find(r=>r.id==='2026-12-02').data.mats; const m4=Object.assign({},fm,{m3:{name:'JV · Heritage',sections:[]},m4:{name:'Varsity · Heritage',sections:[]}});
     a=await open({mode:'replay',meet:'2026-12-02',T:ms('2026-12-02T16:33:00-07:00'),meetPatch:{mats:m4,drive:null}}); s=await snap(a.page); ok(!s.go,'Dec 2 4:33 PM with two empty extra mats: no GO NOW · '+s.win); await a.ctx.close(); }
+  // 11. live drive time (TomTom mocked): used over the typed number, falls back when the key is refused, never asked without a key
+  { const T=ms('2026-12-02T16:34:00-07:00'), venue={name:'Victory Middle School',lat:43.5833,lon:-116.4054}; const init=k=>'try{localStorage.setItem("mt.home",JSON.stringify({name:"Home",lat:43.73,lon:-116.29}));'+(k?'localStorage.setItem("mt.ttkey","k");':'')+'}catch(e){}';
+    const drv=p=>p.evaluate(()=>document.getElementById('driveState').textContent+' | '+document.getElementById('driveSub').textContent);
+    a=await open({mode:'replay',meet:'2026-12-02',T,meetPatch:{drive:20,venue},init:init(true),tt:{secs:2610,delay:840},wait:7000}); s=await snap(a.page); let d=await drv(a.page);
+    ok(/Drive: 44 min · live traffic/.test(d)&&/traffic adds 14 min/.test(d)&&/\(44 min drive, live traffic\)/.test(s.note)&&a.log.errors.length===0,'live traffic 44 min beats typed 20: '+d+' || '+s.note.slice(-48)); await a.ctx.close();
+    a=await open({mode:'replay',meet:'2026-12-02',T,meetPatch:{drive:20,venue},init:init(true),tt:{secs:2610,status:403},wait:7000}); s=await snap(a.page); d=await drv(a.page);
+    ok(/Drive: 20 min \(typed in, not live\)/.test(d)&&/did not accept the key/.test(d)&&/\(20 min drive\)/.test(s.note),'key refused: typed number used and the reason shown: '+d); await a.ctx.close();
+    a=await open({mode:'replay',meet:'2026-12-02',T,meetPatch:{drive:20,venue},init:init(false),tt:{secs:2610},wait:7000}); d=await drv(a.page); ok(!a.log.tt&&/Add a free TomTom key/.test(d),'no key: TomTom never called: '+d); await a.ctx.close();
+    a=await open({mode:'replay',meet:'2026-11-18',T:ms('2026-11-18T17:00:00-07:00'),init:init(true),tt:{secs:2610},wait:7000}); d=await drv(a.page); ok(!a.log.tt&&a.log.errors.length===0,'meet without a location: TomTom never called: '+d); await a.ctx.close(); }
   console.log(fails?'FAILED '+fails:'ALL OK'); await close(); process.exit(fails?1:0);
 })().catch(e=>{ console.error(e); process.exit(2); });

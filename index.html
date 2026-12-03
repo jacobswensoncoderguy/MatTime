@@ -159,6 +159,7 @@ details.adv label{display:grid;gap:4px;font-size:12px;font-weight:700;color:var(
   </section></div>
 
   <section class="alerts idle" id="alerts"><div><b id="alertState">Alerts: checking…</b><div class="sm" id="alertSub"></div></div><button type="button" id="alertTest">Send test alert</button></section>
+  <section class="alerts idle" id="drive" style="margin-top:8px"><div><b id="driveState">Drive time: not set</b><div class="sm" id="driveSub"></div></div><button type="button" id="driveSet">Set up</button></section>
   <section class="empty" id="empty" hidden><h2>No bout sheet yet</h2><p id="emptyText">Oliver's time shows up here once the bout sheets for this meet are added. Results and alerts are automatic after that.</p><button type="button" id="emptyAdd">Add bout sheets</button></section>
   <section class="cards">
   </section>
@@ -480,8 +481,8 @@ window.MT_DB=(function(){
     $('upText').textContent=shown===0?'NEXT':String(shown); $('upSub').textContent=(shown===1?'bout ahead':'bouts ahead')+' · '+matLabel+(onNow?' · 1 on the mat now':'');
     $('winText').textContent=rng(early,eta+half); $('etaLbl').textContent='Window · best guess'; $('etaText').textContent=fmt(eta);
     const started=MIDS().some(m=>onMat(m).length);   // GO NOW needs today's meet, and either the meet under way or the leave-by time reached
-    const drv=+MEET.drive||0, lead=Math.max(20,drv+5);   // GO NOW lead: drive time + 5 min, never under 20
-    $('noteText').textContent=pre+(live?('Mat '+mss(M.dur)+' + setup '+mss(M.gap)+' = '+pace.toFixed(1)+' min/bout'+(M.measured?' ('+M.nd+' timed)':' (early estimate)')+'; mat free ~'+fmt(anchor)):('No bouts logged on this mat; assuming first whistle '+fmt(start0)+' at '+pace.toFixed(1)+' min/bout'))+'; '+shown+' bout'+(shown===1?'':'s')+' still ahead of him'+(onNow?' (including the one on the mat)':'')+'.'+((today&&(started||now>=early-lead)&&(shown<=5||early<=now+lead||fl[0].t<=now+fl[0].pace))?' GO NOW.'+(shown>5?' He could be up as early as '+fmt(early)+'.':''):((today&&drv)?' Leave by '+fmt(early-drv)+' ('+drv+' min drive).':''));
+    const drv=driveMin(), lead=Math.max(20,drv+5);   // GO NOW lead: drive time + 5 min, never under 20
+    $('noteText').textContent=pre+(live?('Mat '+mss(M.dur)+' + setup '+mss(M.gap)+' = '+pace.toFixed(1)+' min/bout'+(M.measured?' ('+M.nd+' timed)':' (early estimate)')+'; mat free ~'+fmt(anchor)):('No bouts logged on this mat; assuming first whistle '+fmt(start0)+' at '+pace.toFixed(1)+' min/bout'))+'; '+shown+' bout'+(shown===1?'':'s')+' still ahead of him'+(onNow?' (including the one on the mat)':'')+'.'+((today&&(started||now>=early-lead)&&(shown<=5||early<=now+lead||fl[0].t<=now+fl[0].pace))?' GO NOW.'+(shown>5?' He could be up as early as '+fmt(early)+'.':''):((today&&drv)?' Leave by '+fmt(early-drv)+' ('+drv+' min drive'+(driveIsLive()?', live traffic':'')+').':''));
     logGuess(gk,eta,half,{ahead,pace:Math.round(pace*100)/100,mat:tm}); renderScore(gk);
   }
 
@@ -580,6 +581,34 @@ window.MT_DB=(function(){
   async function pushEnable(){ const perm=await Notification.requestPermission(); if(perm!=='granted') throw new Error('Notifications are blocked for Mat Time. Allow them in the iPhone Settings app, under Notifications, Mat Time.');
     const reg=await navigator.serviceWorker.ready; const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64url(VAPID)}); const r=await pushCall({action:'subscribe',sub:sub.toJSON()}); if(!r||!r.ok) throw new Error((r&&r.error)||'could not save'); pushSub=sub; }
   // Alerts panel: says in plain words whether a GO NOW alert can reach THIS phone, and lets anyone prove it with a test.
+  // Live drive time: this phone's home address + the meet's location, asked from TomTom (live traffic) about every 5 min on meet day.
+  // The home address and the TomTom key stay on this phone (localStorage); only the meet's location is in the shared store.
+  let LIVE=null, liveBusy=false;
+  const lsGet=k=>{ try{ return localStorage.getItem(k); }catch(e){ return null; } };
+  const lsSet=(k,v)=>{ try{ localStorage.setItem(k,v); }catch(e){} };
+  const homeOf=()=>{ try{ return JSON.parse(lsGet('mt.home')||'null'); }catch(e){ return null; } };
+  const ttKey=()=>(lsGet('mt.ttkey')||'').trim();
+  async function ttGeo(q,key){ const r=await fetch('https://api.tomtom.com/search/2/geocode/'+encodeURIComponent(q)+'.json?limit=1&countrySet=US&key='+encodeURIComponent(key)); if(!r.ok) throw new Error(r.status===403?'TomTom did not accept the key':'address lookup failed ('+r.status+')'); const j=await r.json(); const x=j.results&&j.results[0]; if(!x) throw new Error('address not found'); return {name:q,lat:x.position.lat,lon:x.position.lon,label:(x.address&&x.address.freeformAddress)||q}; }
+  const liveOk=()=>!!(LIVE&&LIVE.meet===MEET.id&&LIVE.min!=null&&Date.now()-LIVE.at<900000);
+  const driveIsLive=liveOk;
+  const driveMin=()=>liveOk()?LIVE.min:(+MEET.drive||0);
+  async function liveDrive(force){ const h=homeOf(), k=ttKey(), v=MEET.venue; if(!h||!k||!v||v.lat==null||liveBusy) return; if(MEET.id!==todayId()&&!force) return; if(!force&&LIVE&&LIVE.meet===MEET.id&&Date.now()-LIVE.at<270000) return;
+    liveBusy=true; const mid=MEET.id;
+    try{ const r=await fetch('https://api.tomtom.com/routing/1/calculateRoute/'+h.lat+','+h.lon+':'+v.lat+','+v.lon+'/json?traffic=true&travelMode=car&key='+encodeURIComponent(k)); if(!r.ok) throw new Error(r.status===403?'TomTom did not accept the key':'TomTom answered '+r.status); const j=await r.json(); const sm=j.routes[0].summary; if(!(sm.travelTimeInSeconds>0)) throw new Error('no route');
+      LIVE={meet:mid,min:Math.ceil(sm.travelTimeInSeconds/60),delay:Math.round((sm.trafficDelayInSeconds||0)/60),mi:sm.lengthInMeters/1609.34,at:Date.now(),err:null}; }
+    catch(e){ LIVE=Object.assign((LIVE&&LIVE.meet===mid)?LIVE:{meet:mid,min:null,at:Date.now()},{err:String(e.message||e)}); if(LIVE.min==null) LIVE.at=Date.now(); }
+    liveBusy=false; if(!$('modal').classList.contains('open')) renderAll(); else renderDrive(); }
+  function renderDrive(){ const el=$('drive'); if(!el) return; const h=homeOf(), k=ttKey(), v=MEET.venue, typed=+MEET.drive||0; let t,d,live=false;
+    if(liveOk()){ live=true; t='Drive: '+LIVE.min+' min · live traffic'; d=LIVE.mi.toFixed(1)+' mi to '+((v&&v.name)||'the meet')+(LIVE.delay>0?' · traffic adds '+LIVE.delay+' min':'')+' · checked '+clock(LIVE.at).replace(/:\d\d /,' '); }
+    else { t=typed?('Drive: '+typed+' min (typed in, not live)'):'Drive time: not set';
+      d=!k?'Add a free TomTom key for live traffic.':!h?'Add your home address for live traffic.':(!v||v.lat==null)?'This meet has no location yet: add it under Meets, Edit.':(LIVE&&LIVE.meet===MEET.id&&LIVE.err)?('Live traffic failed: '+LIVE.err+'.'):MEET.id!==todayId()?'Live traffic is checked on meet day.':'Checking live traffic…'; }
+    $('driveState').textContent=t; $('driveSub').textContent=d; el.className='alerts'+(live?'':' idle'); $('driveSet').textContent=(h&&k)?'Change':'Set up'; }
+  function openDrive(){ const h=homeOf(), v=MEET.venue;
+    showDlg('<h3>Drive time</h3><div class="g"><label>Home address (stays on this phone) <input id="dv-home" autocomplete="street-address" value="'+esc(h?h.name:'')+'" placeholder="Street, city, state"></label><label>TomTom key (free at developer.tomtom.com, stays on this phone) <input id="dv-key" autocomplete="off" autocapitalize="off" value="'+esc(ttKey())+'"></label></div><div class="hint" id="dv-msg" style="font-size:12px;color:var(--muted)">Meet location: '+esc(v&&v.name?v.name+(v.lat==null?' (not found yet)':''):'not set (Meets, Edit)')+'</div><div class="acts"><button type="button" data-back="1">Close</button><button type="button" class="save" data-save="1">Save and check</button></div>',
+    async e=>{ const b=e.target.closest('button'); if(!b) return; if(b.dataset.back){ closeDlg(); return; }
+      if(b.dataset.save){ const key=$('dv-key').value.trim(), q=$('dv-home').value.trim(); if(!key||!q){ $('dv-msg').textContent='Both the address and the key are needed.'; return; } b.disabled=true; $('dv-msg').textContent='Looking up the address…';
+        try{ const cur=homeOf(); const g=(cur&&cur.name===q&&cur.lat!=null)?cur:await ttGeo(q,key); lsSet('mt.ttkey',key); lsSet('mt.home',JSON.stringify(g)); LIVE=null; closeDlg(); toast('Home saved'+(g.label?': '+g.label:'')); renderAll(); liveDrive(true); }
+        catch(err){ b.disabled=false; $('dv-msg').textContent='Could not save: '+(err.message||err); } } }); }
   function renderAlerts(){
     const box=$('alerts'), a=$('alertState'), sub=$('alertSub'), btn=$('alertTest'); if(!box) return; const tid=todayId(); let cls='', t, d, bl='Send test alert';
     const srv=pushDoc[MEET.id+'|go']; let loc=null; try{ loc=+localStorage.getItem('mt.go.'+MEET.id+'|'+$('track').value)||null; }catch(e){}
@@ -599,7 +628,7 @@ window.MT_DB=(function(){
     sub.textContent=msg; b.disabled=false; setTimeout(()=>{ delete sub.dataset.hold; renderAlerts(); },15000); renderAlerts(); });
   setTimeout(pushInit,0);
   $('emptyAdd').addEventListener('click',()=>openNewMeet(MEET.id));
-  function renderAll(){ project(); try{ goCheck(); }catch(e){} try{ renderAlerts(); const none=!MIDS().some(m=>flat(m).length); $('empty').hidden=!none; document.querySelector('.cards').hidden=none; $('tabs').hidden=none; $('sheet').hidden=none; }catch(e){} [...document.querySelectorAll('.cards .card')].forEach(c=>{ if(!MATS[c.id.slice(5)]) c.remove(); }); MIDS().forEach(renderCard); renderTabs(); renderWork(); renderSheet(); recordSummary(); }
+  function renderAll(){ project(); try{ goCheck(); }catch(e){} try{ renderAlerts(); renderDrive(); const none=!MIDS().some(m=>flat(m).length); $('empty').hidden=!none; document.querySelector('.cards').hidden=none; $('tabs').hidden=none; $('sheet').hidden=none; }catch(e){} [...document.querySelectorAll('.cards .card')].forEach(c=>{ if(!MATS[c.id.slice(5)]) c.remove(); }); MIDS().forEach(renderCard); renderTabs(); renderWork(); renderSheet(); recordSummary(); }
 
   // ---------- actions ----------
   document.querySelector('.cards').addEventListener('click',e=>{
@@ -696,7 +725,7 @@ window.MT_DB=(function(){
   async function loadMeetsIdx(){ if(!db) return; try{ const ms=await db.collection('meets').get(); ms.docs.forEach(d=>{ meetsIdx[d.id]=d.data()||{}; }); }catch(e){} }
   async function switchMeet(id){
     const c=meetsIdx[id]; if(!c||!c.mats){ toast('No roster stored for '+id); return; }
-    MEET={id:c.id||id,title:c.title,start:c.start,track:c.track,prior:c.prior||null,startWt:c.startWt||null,startAt:c.startAt||null,work:c.work||null,drive:c.drive||null}; MATS=c.mats; adoptPrior();
+    MEET={id:c.id||id,title:c.title,start:c.start,track:c.track,prior:c.prior||null,startWt:c.startWt||null,startAt:c.startAt||null,work:c.work||null,drive:c.drive||null,venue:c.venue||null}; MATS=c.mats; adoptPrior();
     cacheMeet();
     state={}; glog={}; buildRoster(); loadLocal(); renderAll();
     if(db){ try{ const snap=await db.collection(BOUTS()).get(); mergeSnap(snap); const gs=await db.collection(GLOG()).get(); gs.docs.forEach(d=>{ glog[d.id]=d.data(); }); mirror(); }catch(e){} subscribe(); renderAll(); }
@@ -726,7 +755,8 @@ window.MT_DB=(function(){
     const matBlocks=n=>Array.from({length:n},(_,q)=>{ const id='m'+(q+1); const mat=mats[id]||{name:'Mat '+(q+1),sections:[]}; return '<div style="border-top:1px solid var(--line);padding-top:8px">'+(window.claude?'<label>'+esc(mat.name)+' sheet photo(s) <input type="file" id="nm-ph-'+id+'" accept="image/*" multiple></label>':'')+'<label>'+esc(mat.name)+' sheet (one bout per line: weight, Eagle name | opponent name; "## Varsity" starts a section)<textarea id="nm-'+id+'" placeholder="## JV&#10;85  Colton Licht | Gemonie Abney">'+esc(rosterText(mat))+'</textarea></label></div>'; }).join('');
     let h='<h3>'+(ex?'Edit meet':'New meet')+'</h3><div class="g"><label>Opponent / title <input id="nm-title" value="'+esc(ex?ex.title:'Eagle vs ')+'"></label><label>Date <input type="date" id="nm-date" value="'+esc(ex?ex.id:iso)+'"'+(ex?' disabled':'')+'></label>'
       +'<label>FloWrestling links (optional: paste the JV and Varsity event links) <input id="nm-flo" placeholder="https://www.flowrestling.org/events/..." value="'+esc(ex&&ex.flo?ex.flo.map(x=>'https://www.flowrestling.org/events/'+x).join(' '):'')+'"></label><label>Scheduled start <input type="time" id="nm-start" value="'+esc(ex?ex.start:'16:30')+'"></label><label>Starting weight class (blank = lightest) <input type="number" id="nm-startwt" min="60" max="300" value="'+esc(ex&&ex.startWt?ex.startWt:'')+'" placeholder="e.g. 110"></label>'
-      +'<label>Drive time from home (min) <input type="number" id="nm-drive" min="0" max="180" value="'+esc(ex&&ex.drive?ex.drive:'')+'" placeholder="e.g. 15"></label>'
+      +'<label>Meet location (school or address) <input id="nm-venue" value="'+esc(ex&&ex.venue&&ex.venue.name?ex.venue.name:'')+'" placeholder="e.g. Victory Middle School, Meridian ID"></label>'
+      +'<label>Drive time from home (min, used when live traffic is off) <input type="number" id="nm-drive" min="0" max="180" value="'+esc(ex&&ex.drive?ex.drive:'')+'" placeholder="e.g. 15"></label>'
       +'<label>Number of mats <select id="nm-nmats">'+[1,2,3,4,5,6].map(n=>'<option value="'+n+'"'+(n===nMats?' selected':'')+'>'+n+'</option>').join('')+'</select></label></div>'
       +'<div id="nm-ocr" class="hint" style="font-size:12px;color:var(--muted)">'+(window.claude?'Snap or pick a photo per mat; the rows appear below for a quick check. ':'Type or paste one bout per line. ')+'Mats with an empty sheet are fine.</div>'
       +'<div id="nm-mats">'+matBlocks(nMats)+'</div>'
@@ -741,8 +771,9 @@ window.MT_DB=(function(){
         const id=ex?ex.id:$('nm-date').value; if(!id){ $('nm-preview').textContent='Pick a date.'; toast('Pick a date'); return; }
         if(!total&&!t.dataset.confirmed){ t.dataset.confirmed='1'; t.textContent='No bouts yet — create anyway? (add sheets later via Meets → Edit)'; return; }
         if(window.MT_DB&&window.MT_NEEDPIN&&!window.MT_NEEDPIN()){ toast('View only: PIN needed to make changes'); return; }
+        let venue=ex?ex.venue||null:null; { const vq=$('nm-venue').value.trim(); if(!vq) venue=null; else if(!venue||venue.name!==vq||venue.lat==null){ venue={name:vq,lat:null,lon:null}; if(ttKey()){ try{ const g=await ttGeo(vq,ttKey()); venue={name:vq,lat:g.lat,lon:g.lon,label:g.label}; }catch(err){} } } }
         const firstWith=Object.keys(parsed).find(k=>parsed[k].sections.some(s=>s.bouts.length))||'m1';
-        const doc={id,title:$('nm-title').value.trim()||('Meet '+id),start:$('nm-start').value||'16:30',startWt:+$('nm-startwt').value||null,drive:+$('nm-drive').value||null,startAt:ex?ex.startAt||null:null,work:ex?ex.work||null:null,mats:parsed,prior:pr,flo:[...new Set([...((($('nm-flo')||{}).value)||'').matchAll(/events\/([A-Za-z0-9]{10,})/g)].map(x=>x[1]))],track:ex?ex.track:(firstWith+'|0'),summary:ex?ex.summary||null:null,updatedAtMs:Date.now()};
+        const doc={id,title:$('nm-title').value.trim()||('Meet '+id),start:$('nm-start').value||'16:30',startWt:+$('nm-startwt').value||null,drive:+$('nm-drive').value||null,venue:venue,startAt:ex?ex.startAt||null:null,work:ex?ex.work||null:null,mats:parsed,prior:pr,flo:[...new Set([...((($('nm-flo')||{}).value)||'').matchAll(/events\/([A-Za-z0-9]{10,})/g)].map(x=>x[1]))],track:ex?ex.track:(firstWith+'|0'),summary:ex?ex.summary||null:null,updatedAtMs:Date.now()};
         const findTrack=name=>{ for(const m of Object.keys(doc.mats)){ const i=doc.mats[m].sections.flatMap(s=>s.bouts).findIndex(b=>b[1]===name||b[2]===name); if(i>=0) return m+'|'+i; } return null; };
         const keep=findTrack('Oliver Swenson'); if(keep) doc.track=keep;
         if(!db){ $('nm-preview').textContent='Sign in to save a meet.'; toast('Not signed in'); return; }
@@ -828,6 +859,7 @@ window.MT_DB=(function(){
   // live tick: elapsed clocks and the now-floor on the projection, once a second; full redraw every 20 s
   setInterval(()=>{ MIDS().forEach(m=>{ const M=matModel(m,0); const c=$('clk-'+m); if(c&&M.live) c.textContent=mss(nowMin()-M.live.x.start); }); project(); renderStatus(); },1000);
   setInterval(cfgSync,15000);
+  $('driveSet').addEventListener('click',openDrive); setInterval(()=>liveDrive(false),30000); setTimeout(()=>liveDrive(false),4000);
 
   // Flo auto-advance: a bout that shows a winner on FloWrestling is marked done, so "bouts ahead" stays right without tapping.
   const FLO='https://prod-web-api.flowrestling.org/api/event-hub/';
@@ -915,7 +947,7 @@ window.MT_DB=(function(){
     try{ const sn=await db.collection('meets').doc(MEET.id).get(); if(!sn||sn.exists===false) return; const x=sn.data(); if(!x||!x.mats) return;
       const old=meetsIdx[MEET.id]||{}; if((x.updatedAtMs||0)<=(old.updatedAtMs||0)) return;
       const floChanged=JSON.stringify(x.flo||[])!==JSON.stringify(old.flo||[]); meetsIdx[MEET.id]=x;
-      MEET={id:MEET.id,title:x.title,start:x.start,track:x.track,prior:x.prior||null,startWt:x.startWt||null,startAt:x.startAt||null,work:x.work||null,drive:x.drive||null};
+      MEET={id:MEET.id,title:x.title,start:x.start,track:x.track,prior:x.prior||null,startWt:x.startWt||null,startAt:x.startAt||null,work:x.work||null,drive:x.drive||null,venue:x.venue||null};
       if(JSON.stringify(x.mats)!==JSON.stringify(MATS)) MATS=x.mats; adoptPrior();
       cacheMeet();
       buildRoster(); if(floChanged){ try{ floSubscribe(); }catch(e){} } try{ floRoster(); }catch(e){} try{ applyFlo(); }catch(e){} renderAll(); toast('Meet updated');
@@ -930,7 +962,7 @@ window.MT_DB=(function(){
       let cur=c&&c.id?c.id:null;
       { const t=todayId(); if(meetsIdx[t]) cur=t; else if(!cur||cur<t||!meetsIdx[cur]){ const up=Object.keys(meetsIdx).filter(i=>i>t).sort()[0]; if(up) cur=up; } }   // open today's meet by itself; otherwise the next one coming up
       if(c&&c.mats&&!meetsIdx[c.id]){ meetsIdx[c.id]=c; }   // older full-config doc
-      if(cur&&meetsIdx[cur]&&meetsIdx[cur].mats&&(cur!==MEET.id||JSON.stringify(meetsIdx[cur].mats)!==JSON.stringify(MATS))){ const x=meetsIdx[cur]; MEET={id:x.id||cur,title:x.title,start:x.start,track:x.track,prior:x.prior||null,startWt:x.startWt||null,startAt:x.startAt||null,work:x.work||null,drive:x.drive||null}; MATS=x.mats; cacheMeet(); state={}; glog={}; buildRoster(); loadLocal(); renderAll(); }
+      if(cur&&meetsIdx[cur]&&meetsIdx[cur].mats&&(cur!==MEET.id||JSON.stringify(meetsIdx[cur].mats)!==JSON.stringify(MATS))){ const x=meetsIdx[cur]; MEET={id:x.id||cur,title:x.title,start:x.start,track:x.track,prior:x.prior||null,startWt:x.startWt||null,startAt:x.startAt||null,work:x.work||null,drive:x.drive||null,venue:x.venue||null}; MATS=x.mats; cacheMeet(); state={}; glog={}; buildRoster(); loadLocal(); renderAll(); }
       else if(cur===MEET.id&&meetsIdx[cur]&&meetsIdx[cur].prior&&!MEET.prior){ MEET.prior=meetsIdx[cur].prior; }
     }catch(e){}
     adoptPrior(); cacheMeet(); renderAll();
@@ -942,5 +974,5 @@ window.MT_DB=(function(){
 })();
 </script>
 
-<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 2 5:10 PM</div>
+<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 2 5:35 PM</div>
 </body></html>
