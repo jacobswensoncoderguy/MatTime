@@ -467,7 +467,8 @@ window.MT_DB=(function(){
     let anchor=M.free!=null?M.free:start0; const live=M.free!=null; anchor=Math.max(anchor,now);
     // lanes: every mat assigned to this sheet. A mat still working its own sheet joins once that sheet is done.
     // B: every mat is a lane on this sheet. A mat still running its own sheet joins when that sheet is done (assume it will take bouts from here).
-    const W=MEET.work&&MEET.work[tm]&&MEET.work[tm].length?workOf(tm):MIDS();
+    const withSheet=MIDS().filter(m=>flat(m).length);   // an empty mat helps only when the meet has a single shared sheet; when two or more mats have their own sheet, an empty mat is a set-up leftover, not a free mat
+    const W=MEET.work&&MEET.work[tm]&&MEET.work[tm].length?workOf(tm):(withSheet.length>=2?withSheet:MIDS());
     const mkLanes=f=>W.map(m=>{ const Mm=m===tm?M:matModel(m,r0); const floLane=hasFloIds()&&Mm.free!=null&&!Mm.live; let t=floLane?Math.max(Mm.free,now-6):Math.max(Mm.free!=null?Mm.free:start0,now); const pm=(Mm.dur+Mm.gap)*f;
       if(m!==tm&&flat(m).length) t+=remainingOn(m)*pm; return {m,t,pace:pm,gap:Mm.gap*f}; });
     const runL=(ls,n)=>{ let left=n; while(left>0){ ls.sort((a,b)=>a.t-b.t); ls[0].t+=ls[0].pace; left--; } ls.sort((a,b)=>a.t-b.t); return ls; };
@@ -941,5 +942,5 @@ window.MT_DB=(function(){
 })();
 </script>
 
-<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 2 4:45 PM</div>
+<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 2 5:10 PM</div>
 </body></html>

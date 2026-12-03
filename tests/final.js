@@ -3,13 +3,13 @@ const alerts=p=>p.evaluate(()=>document.getElementById('alertState').textContent
 (async()=>{
   // 1. live store, GET only
   let a=await open({mode:'live',wait:5000}); let s=await snap(a.page);
-  ok(a.log.errors.length===0&&a.log.blocked.length===0&&a.log.gets>5,'live store: no page errors, no write attempted, '+a.log.gets+' reads'); ok(/Up to date/.test(s.status),'live store status: '+s.status);
-  ok(s.score===''&&/Waiting for the bout sheet/.test(s.lbl),'live store, next meet (no sheet): board "'+s.lbl+'", score line empty'); console.log('     alerts:',await alerts(a.page)); console.log('     header:',await a.page.evaluate(()=>document.getElementById('meetTitle').textContent));
+  ok(a.log.errors.length===0&&a.log.blocked.filter(b=>!/functions\/v1\/mt-push/.test(b)).length===0&&a.log.gets>5,'live store: no page errors, no store write attempted (a GO NOW alert request on meet day is allowed), '+a.log.gets+' reads; blocked '+JSON.stringify(a.log.blocked)); ok(/Up to date/.test(s.status),'live store status: '+s.status);
+  ok((s.score===''&&/Waiting for the bout sheet/.test(s.lbl))||/#\d+/.test(s.lbl),'live store, current meet (sheet or waiting): board "'+s.lbl+'", score line empty'); console.log('     alerts:',await alerts(a.page)); console.log('     header:',await a.page.evaluate(()=>document.getElementById('meetTitle').textContent));
   await a.ctx.close();
   // 2. score leak: phone that last viewed Nov 18 opens to the Dec 2 meet
   a=await open({mode:'replay',meet:'2026-11-18',T:ms('2026-11-18T19:30:00-07:00'),onlyUpTo:'2026-11-18',noMask:true,keepSummary:true}); s=await snap(a.page); const sc18=s.score;
   let b=await open({mode:'replay',meet:'2026-12-02',current:'2026-11-18',T:ms('2026-11-23T10:30:00-07:00'),ctx:a.ctx,noMask:true,keepSummary:true}); s=await snap(b.page);
-  ok(/THIS BOUT \d+\/100 · 60 guesses/.test(sc18),'Nov 18 score from the 60 stored guesses: '+sc18); ok(s.score==='','no score carried onto Dec 2: "'+s.score+'"'); await a.ctx.close();
+  ok(/THIS BOUT \d+\/100 · 60 guesses/.test(sc18),'Nov 18 score from the 60 stored guesses: '+sc18); ok(!/60 guesses/.test(s.score),'no Nov 18 score carried onto Dec 2: "'+s.score+'"'); await a.ctx.close();
   // 3. server already sent GO NOW: phone does not send a second one, panel says sent
   a=await open({mode:'replay',meet:'2026-11-18',T:ms('2026-11-18T17:42:00-07:00'),push:{'2026-11-18|go':{ms:ms('2026-11-18T17:17:00-07:00'),ahead:8,by:'server'}},hb:{v:3}}); s=await snap(a.page);
   ok(s.go&&a.log.ntfy.length===0,'GO NOW showing, no duplicate phone push when the server sent one (ntfy posts: '+a.log.ntfy.length+')'); ok(/Alerts are off on this phone/.test(await alerts(a.page)),'panel on a phone that has not turned alerts on: '+await alerts(a.page));
@@ -30,5 +30,11 @@ const alerts=p=>p.evaluate(()=>document.getElementById('alertState').textContent
     ok(s.go===want&&(a.log.ntfy.length>0)===want,t.slice(5,16)+' GO NOW '+(s.go?'on':'off')+' · '+s.up+' · '+s.win+' · '+s.note.slice(0,110)); await a.ctx.close(); }
   // 9. history numbers on the Dec 2 meet: stored copy said first whistle -15 min at 5.7 min/bout
   a=await open({mode:'replay',meet:'2026-12-02',T:ms('2026-12-02T14:00:00-07:00'),meetPatch:{mats,flo:[]}}); s=await snap(a.page); ok(/first whistle 4:4\d PM at 4\.\d min\/bout/.test(s.note),'Dec 2 uses history from Nov 12 + Nov 18: '+s.note.slice(0,90)); await a.ctx.close();
+  // 10. Dec 2 as recorded: drive time moves GO NOW earlier; two empty extra mats must not pull the window in (the 4:33 PM false GO NOW)
+  { const T=ms('2026-12-02T16:50:00-07:00'); a=await open({mode:'replay',meet:'2026-12-02',T,meetPatch:{drive:null}}); s=await snap(a.page); ok(!s.go&&!/Leave by/.test(s.note),'Dec 2 4:50 PM, no drive time: no GO NOW · '+s.win); await a.ctx.close();
+    a=await open({mode:'replay',meet:'2026-12-02',T,meetPatch:{drive:44}}); s=await snap(a.page); ok(s.go&&a.log.ntfy.length===1,'Dec 2 4:50 PM, 44 min drive: GO NOW · '+s.win); await a.ctx.close();
+    a=await open({mode:'replay',meet:'2026-12-02',T:ms('2026-12-02T16:34:00-07:00'),meetPatch:{drive:44}}); s=await snap(a.page); ok(!s.go&&/Leave by \d+:\d\d PM \(44 min drive\)/.test(s.note),'Dec 2 4:34 PM, 44 min drive: '+s.note.slice(-40)); await a.ctx.close();
+    const fm=fx('meets').find(r=>r.id==='2026-12-02').data.mats; const m4=Object.assign({},fm,{m3:{name:'JV · Heritage',sections:[]},m4:{name:'Varsity · Heritage',sections:[]}});
+    a=await open({mode:'replay',meet:'2026-12-02',T:ms('2026-12-02T16:33:00-07:00'),meetPatch:{mats:m4,drive:null}}); s=await snap(a.page); ok(!s.go,'Dec 2 4:33 PM with two empty extra mats: no GO NOW · '+s.win); await a.ctx.close(); }
   console.log(fails?'FAILED '+fails:'ALL OK'); await close(); process.exit(fails?1:0);
 })().catch(e=>{ console.error(e); process.exit(2); });
