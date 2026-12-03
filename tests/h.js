@@ -32,7 +32,7 @@ async function open(o){ // o: {mode:'replay'|'live', meet, T(ms), width, height,
       const q=new URL(u).searchParams; const c=q.get('coll'), p=q.get('path'); let rows;
       if(c) rows=replayRows(c.replace(/^eq\./,''),o); else { const pp=p.replace(/^eq\./,''); const i=pp.lastIndexOf('/'); rows=replayRows(pp.slice(0,i),o).filter(r=>r.id===pp.slice(i+1)); }
       return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(rows)}); }
-    if(/api\.tomtom\.com/.test(u)){ log.tt=(log.tt||0)+1; if(!o.tt) return route.abort(); if(/\/geocode\//.test(u)) return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({results:[{position:{lat:43.58,lon:-116.40},address:{freeformAddress:'Test St'}}]})});
+    if(/api\.tomtom\.com/.test(u)){ log.tt=(log.tt||0)+1; if(!o.tt) return route.abort(); if(/\/search\/2\//.test(u)) return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({results:[{position:{lat:43.58,lon:-116.40},poi:{name:decodeURIComponent((u.split('/search/2/search/')[1]||'').split('.json')[0])},address:{freeformAddress:'Test St'}}]})});
       return route.fulfill({status:o.tt.status||200,contentType:'application/json',body:JSON.stringify({routes:[{summary:{lengthInMeters:26400,travelTimeInSeconds:o.tt.secs,trafficDelayInSeconds:o.tt.delay||0}}]})}); }
     if(/flowrestling/.test(u)) return route.abort();
     if(/fonts\.(googleapis|gstatic)\.com/.test(u)){ try{ const r=curl(u); return route.fulfill({status:200,contentType:r.ct,body:r.body}); }catch(e){ return route.abort(); } }
