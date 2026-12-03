@@ -587,14 +587,15 @@ window.MT_DB=(function(){
   const lsGet=k=>{ try{ return localStorage.getItem(k); }catch(e){ return null; } };
   const lsSet=(k,v)=>{ try{ localStorage.setItem(k,v); }catch(e){} };
   const homeOf=()=>{ try{ return JSON.parse(lsGet('mt.home')||'null'); }catch(e){ return null; } };
-  const ttKey=()=>(lsGet('mt.ttkey')||'').trim();
-  async function ttGeo(q,key){ const r=await fetch('https://api.tomtom.com/search/2/geocode/'+encodeURIComponent(q)+'.json?limit=1&countrySet=US&key='+encodeURIComponent(key)); if(!r.ok) throw new Error(r.status===403?'TomTom did not accept the key':'address lookup failed ('+r.status+')'); const j=await r.json(); const x=j.results&&j.results[0]; if(!x) throw new Error('address not found'); return {name:q,lat:x.position.lat,lon:x.position.lon,label:(x.address&&x.address.freeformAddress)||q}; }
+  const ttClean=v=>{ v=String(v||'').trim(); const m=/[?&]key=([A-Za-z0-9_-]{8,})/.exec(v); return m?m[1]:v; };   // a pasted TomTom example link works too: the key is taken out of it
+  const ttKey=()=>ttClean(lsGet('mt.ttkey'));
+  async function ttGeo(q,key,near){ const r=await fetch('https://api.tomtom.com/search/2/geocode/'+encodeURIComponent(q)+'.json?limit=1&countrySet=US'+(near&&near.lat!=null?'&lat='+near.lat+'&lon='+near.lon:'')+'&key='+encodeURIComponent(key)); if(!r.ok) throw new Error((r.status===403||r.status===401)?'TomTom did not accept the key':'address lookup failed ('+r.status+')'); const j=await r.json(); const x=j.results&&j.results[0]; if(!x) throw new Error('address not found'); return {name:q,lat:x.position.lat,lon:x.position.lon,label:(x.address&&x.address.freeformAddress)||q}; }
   const liveOk=()=>!!(LIVE&&LIVE.meet===MEET.id&&LIVE.min!=null&&Date.now()-LIVE.at<900000);
   const driveIsLive=liveOk;
   const driveMin=()=>liveOk()?LIVE.min:(+MEET.drive||0);
   async function liveDrive(force){ const h=homeOf(), k=ttKey(), v=MEET.venue; if(!h||!k||!v||v.lat==null||liveBusy) return; if(MEET.id!==todayId()&&!force) return; if(!force&&LIVE&&LIVE.meet===MEET.id&&Date.now()-LIVE.at<270000) return;
     liveBusy=true; const mid=MEET.id;
-    try{ const r=await fetch('https://api.tomtom.com/routing/1/calculateRoute/'+h.lat+','+h.lon+':'+v.lat+','+v.lon+'/json?traffic=true&travelMode=car&key='+encodeURIComponent(k)); if(!r.ok) throw new Error(r.status===403?'TomTom did not accept the key':'TomTom answered '+r.status); const j=await r.json(); const sm=j.routes[0].summary; if(!(sm.travelTimeInSeconds>0)) throw new Error('no route');
+    try{ const pts=h.lat+','+h.lon+':'+v.lat+','+v.lon; let r=await fetch('https://api.tomtom.com/routing/1/calculateRoute/'+pts+'/json?traffic=true&travelMode=car&key='+encodeURIComponent(k)); if(!r.ok){ const r2=await fetch('https://api.tomtom.com/maps/orbis/routing/calculateRoute/'+pts+'/json?apiVersion=2&traffic=live&key='+encodeURIComponent(k)).catch(()=>null); if(r2&&r2.ok) r=r2; } if(!r.ok) throw new Error((r.status===403||r.status===401)?'TomTom did not accept the key':'TomTom answered '+r.status); const j=await r.json(); const sm=j.routes[0].summary; if(!(sm.travelTimeInSeconds>0)) throw new Error('no route');
       LIVE={meet:mid,min:Math.ceil(sm.travelTimeInSeconds/60),delay:Math.round((sm.trafficDelayInSeconds||0)/60),mi:sm.lengthInMeters/1609.34,at:Date.now(),err:null}; }
     catch(e){ LIVE=Object.assign((LIVE&&LIVE.meet===mid)?LIVE:{meet:mid,min:null,at:Date.now()},{err:String(e.message||e)}); if(LIVE.min==null) LIVE.at=Date.now(); }
     liveBusy=false; if(!$('modal').classList.contains('open')) renderAll(); else renderDrive(); }
@@ -606,8 +607,8 @@ window.MT_DB=(function(){
   function openDrive(){ const h=homeOf(), v=MEET.venue;
     showDlg('<h3>Drive time</h3><div class="g"><label>Home address (stays on this phone) <input id="dv-home" autocomplete="street-address" value="'+esc(h?h.name:'')+'" placeholder="Street, city, state"></label><label>TomTom key (free at developer.tomtom.com, stays on this phone) <input id="dv-key" autocomplete="off" autocapitalize="off" value="'+esc(ttKey())+'"></label></div><div class="hint" id="dv-msg" style="font-size:12px;color:var(--muted)">Meet location: '+esc(v&&v.name?v.name+(v.lat==null?' (not found yet)':''):'not set (Meets, Edit)')+'</div><div class="acts"><button type="button" data-back="1">Close</button><button type="button" class="save" data-save="1">Save and check</button></div>',
     async e=>{ const b=e.target.closest('button'); if(!b) return; if(b.dataset.back){ closeDlg(); return; }
-      if(b.dataset.save){ const key=$('dv-key').value.trim(), q=$('dv-home').value.trim(); if(!key||!q){ $('dv-msg').textContent='Both the address and the key are needed.'; return; } b.disabled=true; $('dv-msg').textContent='Looking up the address…';
-        try{ const cur=homeOf(); const g=(cur&&cur.name===q&&cur.lat!=null)?cur:await ttGeo(q,key); lsSet('mt.ttkey',key); lsSet('mt.home',JSON.stringify(g)); LIVE=null; closeDlg(); toast('Home saved'+(g.label?': '+g.label:'')); renderAll(); liveDrive(true); }
+      if(b.dataset.save){ const key=ttClean($('dv-key').value), q=$('dv-home').value.trim(); if(!key||!q){ $('dv-msg').textContent='Both the address and the key are needed.'; return; } if(/YOUR|API.?KEY|HERE/i.test(key)){ $('dv-msg').textContent='That is TomTom\'s sample link with a placeholder, not your key. In TomTom, open API & SDK Keys, My Keys, and copy the key itself (about 32 letters and numbers).'; return; } if(/[\/:.?]/.test(key)){ $('dv-msg').textContent='That is a web address, not the key. In TomTom, open API & SDK Keys, My Keys, and copy the key itself (about 32 letters and numbers).'; return; } $('dv-key').value=key; b.disabled=true; $('dv-msg').textContent='Looking up the address…';
+        try{ const cur=homeOf(); const g=(cur&&cur.name===q&&cur.lat!=null)?cur:await ttGeo(q,key,MEET.venue); lsSet('mt.ttkey',key); lsSet('mt.home',JSON.stringify(g)); LIVE=null; closeDlg(); toast('Home saved'+(g.label?': '+g.label:'')); renderAll(); liveDrive(true); }
         catch(err){ b.disabled=false; $('dv-msg').textContent='Could not save: '+(err.message||err); } } }); }
   function renderAlerts(){
     const box=$('alerts'), a=$('alertState'), sub=$('alertSub'), btn=$('alertTest'); if(!box) return; const tid=todayId(); let cls='', t, d, bl='Send test alert';
@@ -974,5 +975,5 @@ window.MT_DB=(function(){
 })();
 </script>
 
-<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 2 5:35 PM</div>
+<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 2 5:45 PM</div>
 </body></html>
