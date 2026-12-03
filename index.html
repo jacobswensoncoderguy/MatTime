@@ -456,7 +456,7 @@ window.MT_DB=(function(){
     if(qm){ const Mq=qm===tm?M:matModel(qm,r0); const lv=!!Mq.live; const t=lv?Math.max(Mq.free,now):now;
       $('upText').textContent=lv?'1':'NEXT'; $('upSub').textContent=(lv?'bout ahead · ':'')+MATS[qm].name+(lv?' · 1 on the mat now':' · on deck');
       $('winText').textContent=rng(now,t+2); $('etaLbl').textContent='Any minute · best guess'; $('etaText').textContent=fmt(t);
-      $('noteText').textContent=pre+((today&&!atMeet())?'GO NOW. ':'')+'Set as next on '+MATS[qm].name+(lv?'; mat free ~'+fmt(t):'')+'.';
+      $('noteText').textContent=pre+((today&&!atMeet()&&!onWay())?'GO NOW. ':'')+'Set as next on '+MATS[qm].name+(lv?'; mat free ~'+fmt(t):'')+'.';
       logGuess(gk,t,2,{ahead:lv?1:0,pace:Math.round(pace*100)/100,mat:qm}); renderScore(gk); return; }
     const secOf=[]; MATS[tm].sections.forEach((sec,si)=>sec.bouts.forEach(()=>secOf.push(si)));
     const O=order(tm); const P=i=>O.indexOf(i); const PN=P(N);
@@ -483,7 +483,7 @@ window.MT_DB=(function(){
     $('winText').textContent=rng(early,eta+half); $('etaLbl').textContent='Window · best guess'; $('etaText').textContent=fmt(eta);
     const started=MIDS().some(m=>onMat(m).length);   // GO NOW needs today's meet, and either the meet under way or the leave-by time reached
     const drv=driveMin(), lead=Math.max(20,drv+5);   // GO NOW lead: drive time + 5 min, never under 20
-    $('noteText').textContent=pre+(live?('Mat '+mss(M.dur)+' + setup '+mss(M.gap)+' = '+pace.toFixed(1)+' min/bout'+(M.measured?' ('+M.nd+' timed)':' (early estimate)')+'; mat free ~'+fmt(anchor)):('No bouts logged on this mat; assuming first whistle '+fmt(start0)+' at '+pace.toFixed(1)+' min/bout'))+'; '+shown+' bout'+(shown===1?'':'s')+' still ahead of him'+(onNow?' (including the one on the mat)':'')+'.'+(atMeet()?' You are at the meet.':(today&&(started||now>=early-lead)&&(shown<=5||early<=now+lead||fl[0].t<=now+fl[0].pace))?' GO NOW.'+(shown>5?' He could be up as early as '+fmt(early)+'.':''):((today&&drv)?' Leave by '+fmt(early-drv)+' ('+drv+' min drive'+(driveIsLive()?', live traffic':'')+').':''));
+    $('noteText').textContent=pre+(live?('Mat '+mss(M.dur)+' + setup '+mss(M.gap)+' = '+pace.toFixed(1)+' min/bout'+(M.measured?' ('+M.nd+' timed)':' (early estimate)')+'; mat free ~'+fmt(anchor)):('No bouts logged on this mat; assuming first whistle '+fmt(start0)+' at '+pace.toFixed(1)+' min/bout'))+'; '+shown+' bout'+(shown===1?'':'s')+' still ahead of him'+(onNow?' (including the one on the mat)':'')+'.'+(atMeet()?' You are at the meet.':onWay()?(' On the way'+(liveOk()?', about '+LIVE.min+' min out':'')+'.'):(today&&(started||now>=early-lead)&&(shown<=5||early<=now+lead||fl[0].t<=now+fl[0].pace))?' GO NOW.'+(shown>5?' He could be up as early as '+fmt(early)+'.':''):((today&&drv)?' Leave by '+fmt(early-drv)+' ('+drv+' min drive'+(driveIsLive()?', live traffic':'')+').':''));
     logGuess(gk,eta,half,{ahead,pace:Math.round(pace*100)/100,mat:tm}); renderScore(gk);
   }
 
@@ -612,7 +612,8 @@ window.MT_DB=(function(){
   const miles=(a,b)=>{ const R=3958.8, r=x=>x*Math.PI/180, dl=r(b.lat-a.lat), dn=r(b.lon-a.lon); const q=Math.sin(dl/2)**2+Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dn/2)**2; return 2*R*Math.asin(Math.sqrt(q)); };
   const hereOk=()=>!!(HERE&&Date.now()-HERE.at<600000);
   const atMeet=()=>{ const v=venueNow(); return !!(hereOk()&&v&&v.lat!=null&&miles(HERE,v)<=0.35); };
-  function locPoll(){ if(!locOn()||!navigator.geolocation||MEET.id!==todayId()) return; try{ navigator.geolocation.getCurrentPosition(p=>{ const was=atMeet(); HERE={lat:p.coords.latitude,lon:p.coords.longitude,at:Date.now()}; if(atMeet()!==was&&!$('modal').classList.contains('open')) renderAll(); },()=>{},{enableHighAccuracy:false,maximumAge:60000,timeout:15000}); }catch(e){} }
+  const onWay=()=>{ const h=homeOf(); return !!(hereOk()&&h&&h.lat!=null&&!atMeet()&&miles(HERE,h)>0.5); };   // the phone has left home and is not at the meet yet
+  function locPoll(){ if(!locOn()||!navigator.geolocation||MEET.id!==todayId()) return; try{ navigator.geolocation.getCurrentPosition(p=>{ const was=atMeet()+'|'+onWay(); HERE={lat:p.coords.latitude,lon:p.coords.longitude,at:Date.now()}; if((atMeet()+'|'+onWay())!==was&&!$('modal').classList.contains('open')) renderAll(); },()=>{},{enableHighAccuracy:false,maximumAge:60000,timeout:15000}); }catch(e){} }
   let venueBusy='';
   function venueNow(){ const v=MEET.venue; if(v&&v.lat!=null) return v; let c=null; try{ c=JSON.parse(lsGet('mt.venue.'+MEET.id)||'null'); }catch(e){} const g=venueGuess(); if(c&&c.lat!=null&&c.q===g) return c;
     const k=ttKey(), h=homeOf(), mid=MEET.id; if(k&&h&&venueBusy!==mid+g){ venueBusy=mid+g; ttGeo(g,k,h).then(r=>{ lsSet('mt.venue.'+mid,JSON.stringify({q:g,name:r.label||g,lat:r.lat,lon:r.lon,guess:true})); if(MEET.id===mid){ renderAll(); liveDrive(true); } }).catch(()=>{}); } return null; }
@@ -656,7 +657,7 @@ window.MT_DB=(function(){
     sub.textContent=msg; b.disabled=false; setTimeout(()=>{ delete sub.dataset.hold; renderAlerts(); },15000); renderAlerts(); });
   setTimeout(pushInit,0);
   $('emptyAdd').addEventListener('click',()=>openNewMeet(MEET.id));
-  function renderAll(){ project(); try{ renderMulti(); }catch(e){ PEEK=false; } try{ goCheck(); }catch(e){} try{ renderAlerts(); renderDrive(); const none=!MIDS().some(m=>flat(m).length); $('empty').hidden=!none; document.querySelector('.cards').hidden=none; $('tabs').hidden=none; $('sheet').hidden=none; }catch(e){} [...document.querySelectorAll('.cards .card')].forEach(c=>{ if(!MATS[c.id.slice(5)]) c.remove(); }); MIDS().forEach(renderCard); renderTabs(); renderWork(); renderSheet(); recordSummary(); }
+  function renderAll(){ project(); try{ renderMulti(); }catch(e){ PEEK=false; } try{ goCheck(); }catch(e){} try{ renderAlerts(); renderDrive(); $('alerts').style.display=(atMeet()||onWay())?'none':''; $('drive').style.display=atMeet()?'none':''; const none=!MIDS().some(m=>flat(m).length); $('empty').hidden=!none; document.querySelector('.cards').hidden=none; $('tabs').hidden=none; $('sheet').hidden=none; }catch(e){} [...document.querySelectorAll('.cards .card')].forEach(c=>{ if(!MATS[c.id.slice(5)]) c.remove(); }); MIDS().forEach(renderCard); renderTabs(); renderWork(); renderSheet(); recordSummary(); }
 
   // ---------- actions ----------
   document.querySelector('.cards').addEventListener('click',e=>{
@@ -1003,5 +1004,5 @@ window.MT_DB=(function(){
 })();
 </script>
 
-<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 2 6:05 PM</div>
+<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 2 6:15 PM</div>
 </body></html>
