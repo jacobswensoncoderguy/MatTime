@@ -38,6 +38,7 @@ body::after{content:"";position:fixed;left:50%;top:55%;width:min(96vw,620px);asp
 .brand{display:flex;align-items:center;justify-content:center;gap:8px;padding:8px 0 10px;font-family:var(--display);font-weight:800;font-style:italic;font-size:30px;letter-spacing:.06em;text-transform:uppercase;line-height:1}
 .brand img{height:34px;width:auto}.brand img.wm{height:28px;max-width:62vw;object-fit:contain}.brand .b1{color:#3b74d1}.brand .b2{color:#e8553d}
 .lowbar .alerts{padding:1px 6px;border-radius:8px;border-left-width:4px;gap:6px}.lowbar .alerts b{font-size:12px;letter-spacing:.02em;white-space:nowrap}.lowbar .alerts .sm{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lowbar .alerts>div{min-width:0;display:flex;gap:6px;align-items:baseline}.lowbar .alerts button{min-height:18px;padding:0 6px;font-size:11px;border-radius:6px}
+.hdr .note{display:none}.hdr .status:not(.bad){display:none}#scoreText{display:none}.conf{margin-top:6px}.conf .ch{display:flex;justify-content:space-between;align-items:baseline;font-size:11px;letter-spacing:.04em;text-transform:uppercase;opacity:.9}.conf .ch b{font-family:var(--display);font-size:13px}.conf .ax{display:flex;justify-content:space-between;font-size:10px;opacity:.7;margin-top:1px}
 button{font:inherit;cursor:pointer;border-radius:8px;min-height:40px;padding:8px 12px;font-weight:700;background:var(--panel);color:var(--fg);border:1px solid var(--line)}
 button:focus,input:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px}
 button:disabled{opacity:.45;cursor:default}
@@ -159,7 +160,7 @@ details.adv label{display:grid;gap:4px;font-size:12px;font-weight:700;color:var(
       <div class="upin"><div class="l">Up in</div><div class="n" id="upText">—</div><div class="l" id="upSub">bouts</div></div>
       <div class="win"><div class="who" id="boardLbl">—</div><div class="t" id="winText">—</div><div class="eta"><span id="etaLbl">Best guess</span> <b id="etaText">—</b></div></div>
     </div>
-    <div class="note" id="noteText"></div><svg id="gstrip" viewBox="0 0 300 30" preserveAspectRatio="none" style="display:none;width:100%;height:30px;margin-top:4px" aria-label="Logged best guesses"></svg><div id="gcap" style="display:none;font-size:11px;opacity:.75;margin-top:1px"></div>
+    <div class="note" id="noteText"></div><div class="conf" id="conf" style="display:none"><div class="ch"><span>Confidence · <b id="cLvl"></b></span><span id="cRng"></span></div><svg id="gstrip" viewBox="0 0 300 30" preserveAspectRatio="none" style="width:100%;height:30px;margin-top:2px" aria-label="Every logged best guess, their average and spread"></svg><div class="ax"><span id="cA0"></span><span id="gcap"></span><span id="cA1"></span></div></div>
     <div id="multi" hidden style="margin-top:10px;border-top:1px solid rgba(255,255,255,.18);padding-top:8px"></div>
     <div class="status"><span id="status">Connecting…</span></div>
   </section></div>
@@ -679,15 +680,15 @@ window.MT_DB=(function(){
   $('emptyAdd').addEventListener('click',()=>openNewMeet(MEET.id));
   function renderGuessStrip(){ const sv=$('gstrip'), cap=$('gcap'); if(!sv) return; const k=trackedKey();
     const g=Object.values(glog).filter(x=>x&&x.k===k&&x.eta!=null).sort((a,b)=>a.at-b.at);
-    if(g.length<2){ sv.style.display='none'; cap.style.display='none'; return; }
-    const w=g.map(x=>1/Math.max(1,x.ahead||1)), W=w.reduce((a,b)=>a+b,0);
+    const box=$('conf'); if(g.length<2){ box.style.display='none'; return; }
+    const w=g.map(x=>1/Math.max(1,x.ahead||1)**2), W=w.reduce((a,b)=>a+b,0);
     const mean=g.reduce((a,x,i)=>a+w[i]*x.eta,0)/W, sd=Math.sqrt(g.reduce((a,x,i)=>a+w[i]*(x.eta-mean)**2,0)/W);
     const a0=g[0].at, a1=Math.max(g[g.length-1].at,a0+60000), lo=Math.min(mean-sd,...g.map(x=>x.eta))-3, hi=Math.max(mean+sd,...g.map(x=>x.eta))+3;
     const X=t=>4+(t-a0)/(a1-a0)*292, Y=m=>2+(hi-m)/(hi-lo)*26;
     let h='<rect x="0" y="'+Y(mean+sd).toFixed(1)+'" width="300" height="'+Math.max(1,Y(mean-sd)-Y(mean+sd)).toFixed(1)+'" fill="#e8553d" fill-opacity=".18"/>'
       +'<line x1="0" x2="300" y1="'+Y(mean).toFixed(1)+'" y2="'+Y(mean).toFixed(1)+'" stroke="#e8553d" stroke-width="1.5" vector-effect="non-scaling-stroke"/>';
     g.forEach((x,i)=>{ h+='<line x1="'+X(x.at).toFixed(1)+'" x2="'+X(x.at).toFixed(1)+'" y1="'+(Y(x.eta)-3).toFixed(1)+'" y2="'+(Y(x.eta)+3).toFixed(1)+'" stroke="#5b8ff0" stroke-width="2.5" stroke-opacity="'+(0.35+0.65*i/(g.length-1)).toFixed(2)+'" vector-effect="non-scaling-stroke"/>'; });
-    sv.innerHTML=h; sv.style.display=''; cap.style.display=''; cap.textContent=g.length+' guesses · avg '+fmt(mean)+' · band '+fmt(mean-sd)+' – '+fmt(mean+sd); }
+    const hw=Math.round(sd); const lv=hw<=5?'High':hw<=12?'Medium':'Low'; h+='<text x="296" y="'+(Y(mean)-2).toFixed(1)+'" font-size="9" text-anchor="end" fill="#e8553d">avg '+fmt(mean).replace(/ ?[AP]M/,'')+'</text>'; sv.innerHTML=h; box.style.display=''; $('cLvl').textContent=lv+' (±'+hw+' min)'; $('cRng').textContent=fmt(mean-sd)+' – '+fmt(mean+sd); const tf=t=>{ const d=new Date(t); return d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}); }; $('cA0').textContent=tf(g[0].at); $('cA1').textContent=tf(g[g.length-1].at); cap.textContent=g.length+' best guesses logged'; }
   function renderAll(){ project(); try{ renderGuessStrip(); }catch(e){} try{ renderMulti(); }catch(e){ PEEK=false; } try{ goCheck(); }catch(e){} try{ renderAlerts(); renderDrive(); $('alerts').style.display=(atMeet()||onWay())?'none':''; $('drive').style.display=atMeet()?'none':''; const none=!MIDS().some(m=>flat(m).length); $('empty').hidden=!none; document.querySelector('.cards').hidden=none; $('tabs').hidden=none; $('sheet').hidden=none; }catch(e){} [...document.querySelectorAll('.cards .card')].forEach(c=>{ if(!MATS[c.id.slice(5)]) c.remove(); }); MIDS().forEach(renderCard); renderTabs(); renderWork(); renderSheet(); recordSummary(); }
 
   // ---------- actions ----------
@@ -1064,5 +1065,5 @@ window.MT_DB=(function(){
 })();
 </script>
 
-<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 3 6:45 PM</div>
+<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 3 6:55 PM</div>
 </body></html>
