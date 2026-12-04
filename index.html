@@ -376,17 +376,26 @@ window.MT_DB=(function(){
   function floPace(m){
     const O=order(m); const rows=[]; flat(m).forEach((b,i)=>{ const x=state[key(m,i)]||{}; if(x.end!=null) rows.push({p:O.indexOf(i),t:x.end}); });   // every finished bout on this sheet, hand-timed or from Flo
     if(rows.length<3) return null; rows.sort((a,b)=>a.t-b.t);
-    const pts=[]; let fr=-1; rows.forEach(r=>{ fr=Math.max(fr,r.p); const l=pts[pts.length-1]; if(l&&Math.abs(l.t-r.t)<0.05) l.f=fr; else pts.push({t:r.t,f:fr}); });
+    const pts=[]; let fr=-1; rows.forEach(r=>{ if(fr>=0&&r.p>fr+6) return; fr=Math.max(fr,r.p);   // a bout 7+ rows past the mat's spot (pulled early, or a wrapped row run first) does not move the mat forward
+      const l=pts[pts.length-1]; if(l&&Math.abs(l.t-r.t)<0.05) l.f=fr; else pts.push({t:r.t,f:fr}); });
     const w=pts.slice(-8); if(w.length<2) return null; const a=w[0], z=w[w.length-1]; const dt=z.t-a.t, dp=z.f-a.f;
     if(dt<8||dp<4) return null;   // too few results to measure: stay on history
-    const pr0=(MEET.prior&&MEET.prior.all)?(MEET.prior.all.dur+MEET.prior.all.gap):5.7; const raw=Math.min(6.5,Math.max(2,dt/dp));
-    return (raw*dp+pr0*2)/(dp+2);   // lean on history until many bouts have been measured
+    // per-step pace; a step 3x slower than the median that also lost 12+ min is a stoppage or bouts not on the sheet (exhibitions), so it is left out instead of slowing every later bout
+    const steps=[]; let ct=0, cp=0; for(let k=1;k<w.length;k++){ ct+=w[k].t-w[k-1].t; cp+=w[k].f-w[k-1].f; if(cp>0){ steps.push({dt:ct,dp:cp,s:ct/cp}); ct=0; cp=0; } }
+    const sl=steps.map(x=>x.s).sort((x,y)=>x-y); const med=sl.length?(sl[Math.floor((sl.length-1)/2)]+sl[Math.floor(sl.length/2)])/2:dt/dp;
+    const keep=steps.filter(x=>x.s<=Math.max(3*med,1.5)||x.dt-med*x.dp<12); const kt=keep.reduce((q,x)=>q+x.dt,0), kp=keep.reduce((q,x)=>q+x.dp,0);
+    const pr0=(MEET.prior&&MEET.prior.all)?(MEET.prior.all.dur+MEET.prior.all.gap):5.7; const raw=Math.min(6.5,Math.max(2,kp>0?kt/kp:dt/dp)); const n=kp>0?kp:dp;
+    return (raw*n+pr0*2)/(n+2);   // lean on history until many bouts have been measured
   }
   function matModel(m,r0){
-    const st=stats(m); let dur,gap; const fp=floPace(m), anyFlo=flat(m).some((b,i)=>(state[key(m,i)]||{}).flo);
+    let st=stats(m); let dur,gap; const fp=floPace(m), anyFlo=flat(m).some((b,i)=>(state[key(m,i)]||{}).flo);
     const pr=(MEET.prior&&(MEET.prior.all||MEET.prior[m]))||null;   // pooled {dur,gap} from past meets; mat numbers are not comparable across gyms
-    const r=paceOf(m)||(pr?pr.dur+pr.gap:null)||r0||4.3;
-    const hs=statsHand(m);
+    // a few timed bouts say little: blend them with history (worth 4 bouts) so the estimate does not jump on 2-3 quick falls
+    const pp=pr?pr.dur+pr.gap:(r0||4.3), pd=pr?pr.dur:pp*0.6, pg=pr?pr.gap:pp*0.4, K=4, sh=(v,n,p)=>(v*n+p*K)/(n+K);
+    const po=paceOf(m), npo=po?Math.min(5,onMat(m).filter(q=>q.x.start!=null&&q.sh===m).length-1):0;
+    const r=po?sh(po,npo,pp):pp;
+    const hs0=statsHand(m), hs={...hs0,dur:sh(hs0.dur,hs0.nd,pd),gap:sh(hs0.gap,hs0.ng,pg)};
+    const st0=st; st={...st0,dur:sh(st0.dur,st0.nd,pd),gap:sh(st0.gap,st0.ng,pg)};
     if(fp){ dur=Math.min((hs.nd>=3?hs.dur:((pr&&pr.dur)||2.5)),fp*0.75); gap=Math.max(0.2,fp-dur); }   // recent pace down the sheet (last ~8 results), whoever recorded them
     else if(hs.nd>=3&&hs.ng>=2){ dur=hs.dur; gap=hs.gap; }
     else if(false){ dur=Math.min((pr&&pr.dur)||2.5,fp*0.6); gap=Math.max(0.2,fp-dur); }                 // Flo: measured minutes per sheet position
@@ -479,7 +488,10 @@ window.MT_DB=(function(){
       if(m!==tm&&flat(m).length) t+=remainingOn(m)*pm; return {m,t,pace:pm,gap:Mm.gap*f}; });
     const runL=(ls,n)=>{ let left=n; while(left>0){ ls.sort((a,b)=>a.t-b.t); ls[0].t+=ls[0].pace; left--; } ls.sort((a,b)=>a.t-b.t); return ls; };
     const lanes=runL(mkLanes(1),ahead); const lane=lanes[0]; const eta=Math.max(lane.t+lane.gap,now+(ahead>0?1:0)); const half=live?Math.max(3,1.0*ahead+2):Math.min(40,Math.max(15,0.12*ahead*pace));
-    const fl=runL(mkLanes(0.8),ahead); const early=Math.max(now,Math.min(eta-half,fl[0].t+fl[0].gap));
+    // out-of-order calling: the furthest a recent bout on this sheet ran behind the bout already done past it (rows). 2+ rows opens the window earlier by that many bouts.
+    const seq=bouts.map((b,i)=>({i,x:state[key(tm,i)]||{}})).filter(o=>!isF(bouts[o.i],o.x)&&(o.x.start!=null||o.x.end!=null)).map(o=>({p:P(o.i),t:o.x.start!=null?o.x.start:o.x.end})).sort((a,b)=>a.t-b.t).slice(-12);
+    let disp=0, frt=-1; seq.forEach(o=>{ if(frt>=0&&o.p>frt+6) return; if(frt>o.p) disp=Math.max(disp,frt-o.p); frt=Math.max(frt,o.p); }); disp=disp>=2?Math.min(disp,6):0;
+    const fl=runL(mkLanes(0.8),ahead); const early=Math.max(now,Math.min(eta-half,fl[0].t+fl[0].gap)-disp*pace);
     const matNames=lanes.filter(l=>l.t<=eta+half).map(l=>MATS[l.m].name); const matLabel=matNames.length>1?matNames.join(' or '):MATS[lane.m].name;
     // a bout on the mat still counts until it ends, so the number drops the moment a bout is finished
     const onNow=bouts.some((b,i)=>{ const x=state[key(tm,i)]||{}; return x.start!=null&&x.end==null&&P(i)<PN; }); const shown=ahead+(onNow?1:0);
@@ -487,7 +499,7 @@ window.MT_DB=(function(){
     $('winText').textContent=rng(early,eta+half); $('etaLbl').textContent='Window · best guess'; $('etaText').textContent=fmt(eta);
     const started=MIDS().some(m=>onMat(m).length);   // GO NOW needs today's meet, and either the meet under way or the leave-by time reached
     const drv=driveMin(), lead=Math.max(20,drv+5);   // GO NOW lead: drive time + 5 min, never under 20
-    $('noteText').textContent=pre+(live?('Mat '+mss(M.dur)+' + setup '+mss(M.gap)+' = '+pace.toFixed(1)+' min/bout'+(M.measured?' ('+M.nd+' timed)':' (early estimate)')+'; mat free ~'+fmt(anchor)):('No bouts logged on this mat; assuming first whistle '+fmt(start0)+' at '+pace.toFixed(1)+' min/bout'))+'; '+shown+' bout'+(shown===1?'':'s')+' still ahead of him'+(onNow?' (including the one on the mat)':'')+'.'+(atMeet()?' You are at the meet.':onWay()?(' On the way'+(liveOk()?', about '+LIVE.min+' min out':'')+'.'):(today&&(started||now>=early-lead)&&(shown<=5||early<=now+lead||fl[0].t<=now+fl[0].pace))?' GO NOW.'+(shown>5?' He could be up as early as '+fmt(early)+'.':''):((today&&drv)?' Leave by '+fmt(early-drv)+' ('+drv+' min drive'+(driveIsLive()?', live traffic':'')+').':''));
+    $('noteText').textContent=pre+(live?('Mat '+mss(M.dur)+' + setup '+mss(M.gap)+' = '+pace.toFixed(1)+' min/bout'+(M.measured?' ('+M.nd+' timed)':' (early estimate)')+'; mat free ~'+fmt(anchor)):('No bouts logged on this mat; assuming first whistle '+fmt(start0)+' at '+pace.toFixed(1)+' min/bout'))+'; '+shown+' bout'+(shown===1?'':'s')+' still ahead of him'+(onNow?' (including the one on the mat)':'')+'.'+(disp?' Bouts running out of order, window opens earlier.':'')+(atMeet()?' You are at the meet.':onWay()?(' On the way'+(liveOk()?', about '+LIVE.min+' min out':'')+'.'):(today&&(started||now>=early-lead)&&(shown<=5||early<=now+lead||fl[0].t<=now+fl[0].pace))?' GO NOW.'+(shown>5?' He could be up as early as '+fmt(early)+'.':''):((today&&drv)?' Leave by '+fmt(early-drv)+' ('+drv+' min drive'+(driveIsLive()?', live traffic':'')+').':''));
     logGuess(gk,eta,half,{ahead,pace:Math.round(pace*100)/100,mat:tm}); renderScore(gk);
   }
 
