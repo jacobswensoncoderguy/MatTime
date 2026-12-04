@@ -37,6 +37,7 @@ body::after{content:"";position:fixed;left:50%;top:55%;width:min(96vw,620px);asp
 
 .brand{display:flex;align-items:center;justify-content:center;gap:8px;padding:8px 0 10px;font-family:var(--display);font-weight:800;font-style:italic;font-size:30px;letter-spacing:.06em;text-transform:uppercase;line-height:1}
 .brand img{height:34px;width:auto}.brand img.wm{height:28px;max-width:62vw;object-fit:contain}.brand .b1{color:#3b74d1}.brand .b2{color:#e8553d}
+.lowbar .alerts{padding:1px 6px;border-radius:8px;border-left-width:4px;gap:6px}.lowbar .alerts b{font-size:12px;letter-spacing:.02em;white-space:nowrap}.lowbar .alerts .sm{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lowbar .alerts>div{min-width:0;display:flex;gap:6px;align-items:baseline}.lowbar .alerts button{min-height:18px;padding:0 6px;font-size:11px;border-radius:6px}
 button{font:inherit;cursor:pointer;border-radius:8px;min-height:40px;padding:8px 12px;font-weight:700;background:var(--panel);color:var(--fg);border:1px solid var(--line)}
 button:focus,input:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px}
 button:disabled{opacity:.45;cursor:default}
@@ -158,13 +159,12 @@ details.adv label{display:grid;gap:4px;font-size:12px;font-weight:700;color:var(
       <div class="upin"><div class="l">Up in</div><div class="n" id="upText">—</div><div class="l" id="upSub">bouts</div></div>
       <div class="win"><div class="who" id="boardLbl">—</div><div class="t" id="winText">—</div><div class="eta"><span id="etaLbl">Best guess</span> <b id="etaText">—</b></div></div>
     </div>
-    <div class="note" id="noteText"></div>
+    <div class="note" id="noteText"></div><svg id="gstrip" viewBox="0 0 300 30" preserveAspectRatio="none" style="display:none;width:100%;height:30px;margin-top:4px" aria-label="Logged best guesses"></svg><div id="gcap" style="display:none;font-size:11px;opacity:.75;margin-top:1px"></div>
     <div id="multi" hidden style="margin-top:10px;border-top:1px solid rgba(255,255,255,.18);padding-top:8px"></div>
     <div class="status"><span id="status">Connecting…</span></div>
   </section></div>
 
-  <section class="alerts idle" id="alerts"><div><b id="alertState">Alerts: checking…</b><div class="sm" id="alertSub"></div></div><button type="button" id="alertTest">Send test alert</button></section>
-  <section class="alerts idle" id="drive" style="margin-top:8px"><div><b id="driveState">Drive time: not set</b><div class="sm" id="driveSub"></div></div><button type="button" id="driveSet">Set up</button></section>
+
   <section class="empty" id="empty" hidden><h2>No bout sheet yet</h2><p id="emptyText">Oliver's time shows up here once the bout sheets for this meet are added. Results and alerts are automatic after that.</p><button type="button" id="emptyAdd">Add bout sheets</button></section>
   <section class="cards">
   </section>
@@ -173,6 +173,10 @@ details.adv label{display:grid;gap:4px;font-size:12px;font-weight:700;color:var(
   <section class="sheet" id="sheet"></section>
   <div class="score" id="scoreText"></div>
 
+  <div class="lowbar">
+  <section class="alerts idle" id="alerts"><div><b id="alertState">Alerts: checking…</b><div class="sm" id="alertSub"></div></div><button type="button" id="alertTest">Send test alert</button></section>
+  <section class="alerts idle" id="drive" style="margin-top:6px"><div><b id="driveState">Drive time: not set</b><div class="sm" id="driveSub"></div></div><button type="button" id="driveSet">Set up</button></section>
+  </div>
   <details class="adv"><summary>Settings</summary>
     <div class="g">
       <label>Scheduled start <input type="time" id="startTime" value="16:30"></label>
@@ -595,9 +599,9 @@ window.MT_DB=(function(){
   let goSent='', goHide='';
   function goCheck(){
     const note=$('noteText').textContent||'', on=/GO NOW/.test(note)&&!/^(DONE|LIVE)$/.test($('upText').textContent)&&MEET.id===todayId()&&!(locOn()&&!HERE&&navigator.geolocation&&Date.now()-PAGE0<8000);   // with location on, wait a few seconds for the phone's position before alerting
-    let el=$('goBanner'); if(!el){ el=document.createElement('div'); el.id='goBanner'; el.style.cssText='position:fixed;left:0;right:0;top:0;z-index:999;background:#d00;color:#fff;font:800 28px/1.2 system-ui;text-align:center;padding:calc(env(safe-area-inset-top,0px) + 16px) 10px 16px;display:none'; el.addEventListener('click',()=>{ goHide=el.dataset.k||''; el.style.display='none'; }); document.body.appendChild(el); }
+    let el=$('goBanner'); if(!el){ el=document.createElement('div'); el.id='goBanner'; el.style.cssText='position:fixed;left:0;right:0;top:0;z-index:999;background:#d00;color:#fff;font:700 14px/1.25 system-ui;text-align:center;padding:calc(env(safe-area-inset-top,0px) + 4px) 8px 4px;display:none'; el.addEventListener('click',()=>{ goHide=el.dataset.k||''; el.style.display='none'; }); document.body.appendChild(el); }
     const who=$('boardLbl').textContent.split(' · ')[0], txt='GO NOW · '+who+' · '+$('upText').textContent+' '+$('upSub').textContent.split(' · ')[0]+' · '+$('winText').textContent;
-    const k=MEET.id+'|'+$('track').value; el.dataset.k=k; el.style.display=(on&&goHide!==k)?'block':'none'; el.innerHTML=esc(txt)+'<div style="font:600 13px system-ui;opacity:.85;margin-top:4px">tap to hide</div>'; document.title=on?'GO NOW · Mat Time':'Mat Time';
+    const k=MEET.id+'|'+$('track').value; el.dataset.k=k; el.style.display=(on&&goHide!==k)?'block':'none'; el.innerHTML=esc(txt)+'<span style="font:600 11px system-ui;opacity:.8"> · tap to hide</span>'; document.title=on?'GO NOW · Mat Time':'Mat Time';
     if(on&&goSent!==k){ goSent=k; try{ const sk='mt.go.'+k; if(pushDoc[MEET.id+'|go']){ localStorage.setItem(sk,String(pushDoc[MEET.id+'|go'].ms||Date.now())); } else if(!localStorage.getItem(sk)){ localStorage.setItem(sk,String(Date.now())); pushCall({action:'go',meet:MEET.id,by:'phone',body:txt.replace(/^GO NOW · /,'')}).catch(()=>{}); } }catch(e){} }
   }
   // Phone alerts = web push. Each phone turns them on once (iPhone: from the Home Screen app); the server sends GO NOW to every phone that did.
@@ -673,7 +677,18 @@ window.MT_DB=(function(){
     sub.textContent=msg; b.disabled=false; setTimeout(()=>{ delete sub.dataset.hold; renderAlerts(); },15000); renderAlerts(); });
   setTimeout(pushInit,0);
   $('emptyAdd').addEventListener('click',()=>openNewMeet(MEET.id));
-  function renderAll(){ project(); try{ renderMulti(); }catch(e){ PEEK=false; } try{ goCheck(); }catch(e){} try{ renderAlerts(); renderDrive(); $('alerts').style.display=(atMeet()||onWay())?'none':''; $('drive').style.display=atMeet()?'none':''; const none=!MIDS().some(m=>flat(m).length); $('empty').hidden=!none; document.querySelector('.cards').hidden=none; $('tabs').hidden=none; $('sheet').hidden=none; }catch(e){} [...document.querySelectorAll('.cards .card')].forEach(c=>{ if(!MATS[c.id.slice(5)]) c.remove(); }); MIDS().forEach(renderCard); renderTabs(); renderWork(); renderSheet(); recordSummary(); }
+  function renderGuessStrip(){ const sv=$('gstrip'), cap=$('gcap'); if(!sv) return; const k=trackedKey();
+    const g=Object.values(glog).filter(x=>x&&x.k===k&&x.eta!=null).sort((a,b)=>a.at-b.at);
+    if(g.length<2){ sv.style.display='none'; cap.style.display='none'; return; }
+    const w=g.map(x=>1/Math.max(1,x.ahead||1)), W=w.reduce((a,b)=>a+b,0);
+    const mean=g.reduce((a,x,i)=>a+w[i]*x.eta,0)/W, sd=Math.sqrt(g.reduce((a,x,i)=>a+w[i]*(x.eta-mean)**2,0)/W);
+    const a0=g[0].at, a1=Math.max(g[g.length-1].at,a0+60000), lo=Math.min(mean-sd,...g.map(x=>x.eta))-3, hi=Math.max(mean+sd,...g.map(x=>x.eta))+3;
+    const X=t=>4+(t-a0)/(a1-a0)*292, Y=m=>2+(hi-m)/(hi-lo)*26;
+    let h='<rect x="0" y="'+Y(mean+sd).toFixed(1)+'" width="300" height="'+Math.max(1,Y(mean-sd)-Y(mean+sd)).toFixed(1)+'" fill="#e8553d" fill-opacity=".18"/>'
+      +'<line x1="0" x2="300" y1="'+Y(mean).toFixed(1)+'" y2="'+Y(mean).toFixed(1)+'" stroke="#e8553d" stroke-width="1.5" vector-effect="non-scaling-stroke"/>';
+    g.forEach((x,i)=>{ h+='<line x1="'+X(x.at).toFixed(1)+'" x2="'+X(x.at).toFixed(1)+'" y1="'+(Y(x.eta)-3).toFixed(1)+'" y2="'+(Y(x.eta)+3).toFixed(1)+'" stroke="#5b8ff0" stroke-width="2.5" stroke-opacity="'+(0.35+0.65*i/(g.length-1)).toFixed(2)+'" vector-effect="non-scaling-stroke"/>'; });
+    sv.innerHTML=h; sv.style.display=''; cap.style.display=''; cap.textContent=g.length+' guesses · avg '+fmt(mean)+' · band '+fmt(mean-sd)+' – '+fmt(mean+sd); }
+  function renderAll(){ project(); try{ renderGuessStrip(); }catch(e){} try{ renderMulti(); }catch(e){ PEEK=false; } try{ goCheck(); }catch(e){} try{ renderAlerts(); renderDrive(); $('alerts').style.display=(atMeet()||onWay())?'none':''; $('drive').style.display=atMeet()?'none':''; const none=!MIDS().some(m=>flat(m).length); $('empty').hidden=!none; document.querySelector('.cards').hidden=none; $('tabs').hidden=none; $('sheet').hidden=none; }catch(e){} [...document.querySelectorAll('.cards .card')].forEach(c=>{ if(!MATS[c.id.slice(5)]) c.remove(); }); MIDS().forEach(renderCard); renderTabs(); renderWork(); renderSheet(); recordSummary(); }
 
   // ---------- actions ----------
   document.querySelector('.cards').addEventListener('click',e=>{
@@ -1049,5 +1064,5 @@ window.MT_DB=(function(){
 })();
 </script>
 
-<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 3 6:05 PM</div>
+<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 3 6:45 PM</div>
 </body></html>
