@@ -72,11 +72,17 @@ begin
 end $v$;
 revoke execute on function public.mt_vapid(text, text) from public, anon, authenticated; grant execute on function public.mt_vapid(text, text) to service_role;
 -- Marks an alert as sent for a meet. Returns true only for the first caller, so an alert goes out once.
+-- GO NOW: the server is the one sender. A phone can use up the meet's GO NOW only when the server job has not
+-- checked in for 90 s (Dec 3 post-meet change, applied Dec 4, 2026).
 create or replace function public.mt_push_mark(p_key text, p_info jsonb) returns boolean language sql security definer set search_path = public as
-  $v$ with x as (insert into public.docs(path,coll,id,data) values ('config/push','config','push',jsonb_build_object(p_key,p_info))
+$$ with x as (insert into public.docs(path,coll,id,data)
+        select 'config/push','config','push',jsonb_build_object(p_key,p_info)
+        where not (p_key like '%|go' and coalesce(p_info->>'by','') <> 'server'
+                   and coalesce((select (data->>'ms')::bigint from public.docs where path = 'config/flopoll'),0) > (extract(epoch from now())*1000)::bigint - 90000)
         on conflict (path) do update set data = public.docs.data || excluded.data, updated_at = now() where not (public.docs.data ? p_key) returning 1)
-      select exists(select 1 from x) $v$;
-revoke execute on function public.mt_push_mark(text, jsonb) from public, anon, authenticated; grant execute on function public.mt_push_mark(text, jsonb) to service_role;
+      select exists(select 1 from x) $$;
+revoke execute on function public.mt_push_mark(text, jsonb) from public, anon, authenticated;
+grant execute on function public.mt_push_mark(text, jsonb) to service_role;
 
 drop function if exists public.mt_flo_poll();
 create or replace function public.mt_flo_poll(p_force boolean default false) returns integer
@@ -182,6 +188,41 @@ begin
   perform cron.schedule('mt-cron-cleanup','15 9 * * *','delete from cron.job_run_details where end_time < now() - interval ''1 day''');
 end
 $do$;
+
+-- Dec 3 post-meet change, applied Dec 4, 2026.
+-- B. Guess log: keep guesses only for the alert wrestler's row(s) (config/notify.name, default Oliver Swenson;
+--    if he is not on the sheet, the meet's tracked row), and only from app builds that stamp their guesses (src).
+--    Older phones still running an old build no longer add guesses. Nothing is deleted; other writes are untouched.
+create or replace function public.mt_alert_rows(p_meet text) returns text[] language sql stable security definer set search_path = public as
+$$ with m as (select data from public.docs where path = 'meets/'||p_meet),
+tn as (select btrim(regexp_replace(regexp_replace(lower(coalesce((select data->>'name' from public.docs where path='config/notify'),'Oliver Swenson')),'[^a-z ]',' ','g'),'\s+',' ','g')) as n),
+r1 as (select mk.key as sh, sec.ord as si, b.ord as bi, coalesce(b.val->>1,'') as a, coalesce(b.val->>2,'') as c
+  from m, jsonb_each(m.data->'mats') mk,
+       jsonb_array_elements(case when jsonb_typeof(mk.value->'sections')='array' then mk.value->'sections' else '[]'::jsonb end) with ordinality sec(val,ord),
+       jsonb_array_elements(case when jsonb_typeof(sec.val->'bouts')='array' then sec.val->'bouts' else '[]'::jsonb end) with ordinality b(val,ord)),
+r2 as (select sh, row_number() over (partition by sh order by si, bi) as i1,
+  btrim(regexp_replace(regexp_replace(lower(a),'[^a-z ]',' ','g'),'\s+',' ','g')) as na,
+  btrim(regexp_replace(regexp_replace(lower(c),'[^a-z ]',' ','g'),'\s+',' ','g')) as nc from r1),
+named as (select array(select sh||'-'||lpad(i1::text,2,'0') from r2, tn where tn.n <> '' and (na = tn.n or nc = tn.n)) as v)
+select case when cardinality((select v from named)) > 0 then (select v from named)
+  else array(select split_part(m.data->>'track','|',1)||'-'||lpad((split_part(m.data->>'track','|',2)::int+1)::text,2,'0')
+             from m where split_part(coalesce(m.data->>'track',''),'|',2) ~ '^\d+$') end $$;
+revoke execute on function public.mt_alert_rows(text) from public, anon, authenticated;
+
+create or replace function public.mt_guesslog_gate() returns trigger language plpgsql security definer set search_path = public as
+$$ declare ok text[];
+begin
+  begin
+    if coalesce(new.data->>'src','') = '' then return null; end if;          -- an old app build: skip this guess
+    ok := public.mt_alert_rows(split_part(new.coll,'/',2));
+    if cardinality(ok) > 0 and not ((new.data->>'k') = any(ok)) then return null; end if;   -- not the alert wrestler's row
+  exception when others then return new;                                      -- never block a write because this check failed
+  end;
+  return new;
+end $$;
+drop trigger if exists mt_guesslog_gate on public.docs;
+create trigger mt_guesslog_gate before insert or update on public.docs
+  for each row when (new.coll like 'meets/%/guesslog') execute function public.mt_guesslog_gate();
 
 notify pgrst, 'reload schema';
 -- Result row: the poller version now installed, how often it runs, and what it sees for the next meet's sheet.
