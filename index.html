@@ -287,6 +287,9 @@ window.MT_DB=(function(){
   const sheetsOf=m=>MIDS().filter(sh=>workOf(sh).includes(m));
   const flat=m=>MATS[m].sections.flatMap(s=>s.bouts);
   const key=(m,i)=>m+'-'+String(i+1).padStart(2,'0');
+  // The wrestler GO NOW and the guess log are for (config/notify name, same as the server job). One source: only his rows are logged or pushed.
+  const BUILD='2026-12-04a'; let ALERT_NAME='Oliver Swenson', STALE=false;
+  const isAlertKey=k=>{ const j=String(k||'').lastIndexOf('-'); if(j<1) return false; const m=k.slice(0,j), b=MATS[m]?flat(m)[(+k.slice(j+1))-1]:null; return !!b&&(sameName(b[1],ALERT_NAME)||sameName(b[2],ALERT_NAME)); };
   const unkey=k=>[k.slice(0,2),+k.slice(3)-1];
   // Running order per mat: within each section, start at the meet's starting weight class (first bout with weight >= startWt), run to the top, then wrap to the lightest.
   // MEET.startWt (number) or MEET.startAt {m1:idx,m2:idx} (sheet index chosen by hand). Returns sheet indices in the order they will be wrestled.
@@ -333,7 +336,7 @@ window.MT_DB=(function(){
     if(f) el.dataset.flo=f; else delete el.dataset.flo;
   }
   // config docs in one read: Flo heartbeat, alert channel, alerts already sent by the server
-  async function cfgSync(){ if(!db) return; try{ const sn=await db.collection('config').get(); sn.docs.forEach(d=>{ const x=d.data()||{}; if(d.id==='flopoll') hb=x; else if(d.id==='push') pushDoc=x; else if(d.id==='notify'&&x.ntfy) window.MT_NTFY=x.ntfy; }); cfgOk=true; }catch(e){} try{ renderAlerts(); renderStatus(); }catch(e){} }
+  async function cfgSync(){ if(!db) return; try{ const sn=await db.collection('config').get(); sn.docs.forEach(d=>{ const x=d.data()||{}; if(d.id==='flopoll') hb=x; else if(d.id==='push') pushDoc=x; else if(d.id==='notify'){ if(x.ntfy) window.MT_NTFY=x.ntfy; if(typeof x.name==='string'&&x.name.trim()) ALERT_NAME=x.name.trim(); } }); cfgOk=true; }catch(e){} try{ renderAlerts(); renderStatus(); }catch(e){} }
 
   // ---------- state + store (one doc per bout, one doc per guess; merge by updatedAtMs) ----------
   let state={}, glog={}, db=null, tab='m1', ready=false, gotB=false, gotF=false;
@@ -497,11 +500,13 @@ window.MT_DB=(function(){
     const seq=bouts.map((b,i)=>({i,x:state[key(tm,i)]||{}})).filter(o=>!isF(bouts[o.i],o.x)&&(o.x.start!=null||o.x.end!=null)).map(o=>({p:P(o.i),t:o.x.start!=null?o.x.start:o.x.end})).sort((a,b)=>a.t-b.t).slice(-12);
     let disp=0, frt=-1; seq.forEach(o=>{ if(frt>=0&&o.p>frt+6) return; if(frt>o.p) disp=Math.max(disp,frt-o.p); frt=Math.max(frt,o.p); }); disp=disp>=2?Math.min(disp,6):0;
     const fl=runL(mkLanes(0.8),ahead); const early=Math.max(now,Math.min(eta-half,fl[0].t+fl[0].gap)-disp*pace);
+    // The window's early edge also allows for a run of quick pins (about 1.8 min a bout, as on Dec 3 mat 1). GO NOW still uses the edge above.
+    const fq=runL(mkLanes(Math.min(0.8,Math.max(1.8/pace,0.3))),ahead); const earlyQ=Math.max(now,Math.min(eta-half,fl[0].t+fl[0].gap,fq[0].t+fq[0].gap)-disp*pace);
     const matNames=lanes.filter(l=>l.t<=eta+half).map(l=>MATS[l.m].name); const matLabel=matNames.length>1?matNames.join(' or '):MATS[lane.m].name;
     // a bout on the mat still counts until it ends, so the number drops the moment a bout is finished
     const onNow=bouts.some((b,i)=>{ const x=state[key(tm,i)]||{}; return x.start!=null&&x.end==null&&P(i)<PN; }); const shown=ahead+(onNow?1:0);
     $('upText').textContent=shown===0?'NEXT':String(shown); $('upSub').textContent=(shown===1?'bout ahead':'bouts ahead')+' · '+matLabel+(onNow?' · 1 on the mat now':'');
-    $('winText').textContent=rng(early,eta+half); $('etaLbl').textContent='Window · best guess'; $('etaText').textContent=fmt(eta);
+    $('winText').textContent=rng(earlyQ,eta+half); $('etaLbl').textContent='Window · best guess'; $('etaText').textContent=fmt(eta);
     const started=MIDS().some(m=>onMat(m).length);   // GO NOW needs today's meet, and either the meet under way or the leave-by time reached
     const drv=driveMin(), lead=Math.max(20,drv+5);   // GO NOW lead: drive time + 5 min, never under 20
     $('noteText').textContent=pre+(live?('Mat '+mss(M.dur)+' + setup '+mss(M.gap)+' = '+pace.toFixed(1)+' min/bout'+(M.measured?' ('+M.nd+' timed)':' (early estimate)')+'; mat free ~'+fmt(anchor)):('No bouts logged on this mat; assuming first whistle '+fmt(start0)+' at '+pace.toFixed(1)+' min/bout'))+'; '+shown+' bout'+(shown===1?'':'s')+' still ahead of him'+(onNow?' (including the one on the mat)':'')+'.'+(disp?' Bouts running out of order, window opens earlier.':'')+(atMeet()?' You are at the meet.':onWay()?(' On the way'+(liveOk()?', about '+LIVE.min+' min out':'')+'.'):(today&&(started||now>=early-lead)&&(shown<=5||early<=now+lead||fl[0].t<=now+fl[0].pace))?' GO NOW.'+(shown>5?' He could be up as early as '+fmt(early)+'.':''):((today&&drv)?' Leave by '+fmt(early-drv)+' ('+drv+' min drive'+(driveIsLive()?', live traffic':'')+').':''));
@@ -524,9 +529,10 @@ window.MT_DB=(function(){
   function logGuess(k,eta,half,extra){
     if(PEEK) return;
     if(!ready||MEET.id!==todayId()) return;
+    if(STALE||!isAlertKey(k)) return;   // a phone on an old build, or a row that isn't the alert wrestler's, logs nothing
     const mine=Object.values(glog).filter(g=>g.k===k).sort((x,y)=>x.at-y.at); const last=mine[mine.length-1]; const now=Date.now();
     if(last&&Math.abs(last.eta-eta)<0.5&&now-last.at<5*60000) return;
-    const id=k+'-'+now; glog[id]={k,at:now,eta:Math.round(eta*100)/100,half:Math.round(half*10)/10,...(extra||{})}; mirror(); queue['g:'+id]=1; flush();
+    const id=k+'-'+now; glog[id]={k,at:now,eta:Math.round(eta*100)/100,half:Math.round(half*10)/10,...(extra||{}),src:BUILD}; mirror(); queue['g:'+id]=1; flush();
   }
   const boutActual=k=>{ const x=state[k]; return (x&&x.start!=null)?x.start:null; };
   function scoreRows(k){ const rows=[]; Object.values(glog).forEach(g=>{ if(k&&g.k!==k) return; const act=boutActual(g.k); if(act==null) return; rows.push({...g,act,err:g.eta-act,hit:Math.abs(g.eta-act)<=g.half}); }); return rows; }
@@ -603,7 +609,7 @@ window.MT_DB=(function(){
     let el=$('goBanner'); if(!el){ el=document.createElement('div'); el.id='goBanner'; el.style.cssText='position:fixed;left:0;right:0;top:0;z-index:999;background:#d00;color:#fff;font:700 14px/1.25 system-ui;text-align:center;padding:calc(env(safe-area-inset-top,0px) + 4px) 8px 4px;display:none'; el.addEventListener('click',()=>{ goHide=el.dataset.k||''; el.style.display='none'; }); document.body.appendChild(el); }
     const who=$('boardLbl').textContent.split(' · ')[0], txt='GO NOW · '+who+' · '+$('upText').textContent+' '+$('upSub').textContent.split(' · ')[0]+' · '+$('winText').textContent;
     const k=MEET.id+'|'+$('track').value; el.dataset.k=k; el.style.display=(on&&goHide!==k)?'block':'none'; el.innerHTML=esc(txt)+'<span style="font:600 11px system-ui;opacity:.8"> · tap to hide</span>'; document.title=on?'GO NOW · Mat Time':'Mat Time';
-    if(on&&goSent!==k){ goSent=k; try{ const sk='mt.go.'+k; if(pushDoc[MEET.id+'|go']){ localStorage.setItem(sk,String(pushDoc[MEET.id+'|go'].ms||Date.now())); } else if(!localStorage.getItem(sk)){ localStorage.setItem(sk,String(Date.now())); pushCall({action:'go',meet:MEET.id,by:'phone',body:txt.replace(/^GO NOW · /,'')}).catch(()=>{}); } }catch(e){} }
+    if(on&&goSent!==k&&!STALE&&isAlertKey(key($('track').value.split('|')[0],+$('track').value.split('|')[1]))){ goSent=k; try{ const sk='mt.go.'+k; if(pushDoc[MEET.id+'|go']){ localStorage.setItem(sk,String(pushDoc[MEET.id+'|go'].ms||Date.now())); } else if(!localStorage.getItem(sk)){ localStorage.setItem(sk,String(Date.now())); pushCall({action:'go',meet:MEET.id,by:'phone',body:txt.replace(/^GO NOW · /,'')}).catch(()=>{}); } }catch(e){} }
   }
   // Phone alerts = web push. Each phone turns them on once (iPhone: from the Home Screen app); the server sends GO NOW to every phone that did.
   const PUSH_URL=window.MT_CONFIG.url+'/functions/v1/mt-push', VAPID='BPvvPo_MRWSoY6UL6LgfB1GADS-wmb2J8yyeUtlFdOBnx9fBMl-WYUtOQnGOlGuLURQaAZX0jWbCYh5BHZpCSZ4';
@@ -938,7 +944,7 @@ window.MT_DB=(function(){
   }
   const freshUrl=()=>location.pathname+'?v='+Date.now();
   let srcSig=null;
-  async function checkBuild(reloadNow){ try{ const t=await (await fetch(freshUrl(),{cache:'no-store'})).text(); const sig=t.length+':'+t.slice(-400); if(srcSig===null){ srcSig=sig; if(reloadNow) location.replace(freshUrl()); return; } if(sig!==srcSig||reloadNow) location.replace(freshUrl()); }catch(e){ if(reloadNow) location.reload(); } }
+  async function checkBuild(reloadNow){ try{ const t=await (await fetch(freshUrl(),{cache:'no-store'})).text(); const sig=t.length+':'+t.slice(-400); const bm=/const BUILD='([^']+)'/.exec(t); if(bm&&bm[1]>BUILD){ STALE=true; let tried=''; try{ tried=sessionStorage.getItem('mt.build.try')||''; sessionStorage.setItem('mt.build.try',bm[1]); }catch(e){} if(tried!==bm[1]||reloadNow) location.replace(freshUrl()); return; } if(srcSig===null){ srcSig=sig; if(reloadNow) location.replace(freshUrl()); return; } if(sig!==srcSig||reloadNow) location.replace(freshUrl()); }catch(e){ if(reloadNow) location.reload(); } }
   checkBuild(false); setInterval(()=>{ if(!$('modal').classList.contains('open')) checkBuild(false); },180000);
   $('refresh').addEventListener('click',()=>checkBuild(true));
   (function(){ let y0=null, armed=false; const top=()=>((document.scrollingElement||document.documentElement).scrollTop||0)<=0;
@@ -982,9 +988,19 @@ window.MT_DB=(function(){
       const both=b=>(sameName(b[1],o.a)&&sameName(b[2],o.c))||(sameName(b[1],o.c)&&sameName(b[2],o.a));
       const tests=[b=>String(b[0])===String(o.wt)&&both(b), b=>both(b), b=>String(b[0])===String(o.wt)&&(sameName(b[1],o.a)||sameName(b[2],o.c)||sameName(b[1],o.c)||sameName(b[2],o.a))];
       let hit=null, already=false;
+      // Weight + one name (the opponent changed) counts only when that wrestler is on exactly one unfinished row on every sheet.
+      // A wrestler listed twice (two bouts tonight) is ambiguous: leave it unmatched rather than mark the wrong bout done.
+      const open=(m,i)=>{ const x=state[key(m,i)]; return !(x&&(x.start!=null||x.end!=null||x.forfeit===true||x.auto)); };
+      const once=nm=>{ let c=0; for(const m of MIDS()){ flat(m).forEach((b,i)=>{ if(b&&(sameName(b[1],nm)||sameName(b[2],nm))&&open(m,i)) c++; }); } return c===1; };
+      const oneName=b=>String(b[0])===String(o.wt)&&[o.a,o.c].some(nm=>(sameName(b[1],nm)||sameName(b[2],nm))&&once(nm));
+      // Flo sometimes spells a name longer or shorter than the sheet ("Maximus Gamach Starr" for "Maximus Gamache"): same weight, one name,
+      // and the other's same first name plus the first 5 letters of a last name is the same bout. Tried before the one-name test.
+      const toks=x=>nmz(x).split(' ').filter(Boolean), loose=(x,y)=>{ const p=toks(x), q=toks(y); if(p.length<2||q.length<2||p[0]!==q[0]) return false; const lp=p[p.length-1].slice(0,5), lq=q[q.length-1].slice(0,5); return lp.length>=4&&lq.length>=4&&(p.slice(1).some(w=>w.startsWith(lq))||q.slice(1).some(w=>w.startsWith(lp))); };
+      const near=b=>String(b[0])===String(o.wt)&&((sameName(b[1],o.a)&&loose(b[2],o.c))||(sameName(b[2],o.c)&&loose(b[1],o.a))||(sameName(b[1],o.c)&&loose(b[2],o.a))||(sameName(b[2],o.a)&&loose(b[1],o.c)));
+      tests.splice(2,1,near,oneName);
       for(let t=0;t<tests.length&&!hit&&!already;t++){
         for(const m of MIDS()){ const bs=flat(m), ord=order(m);
-          for(const i of ord){ const b=bs[i]; if(!b||!b[1]||!b[2]||!tests[t](b)) continue; const x=state[key(m,i)]; if(x&&(x.start!=null||x.end!=null||x.forfeit===true||x.auto)){ if(t<2) already=true; continue; } hit={m,i,b}; break; }
+          for(const i of ord){ const b=bs[i]; if(!b||!b[1]||!b[2]||!tests[t](b)) continue; const x=state[key(m,i)]; if(x&&(x.start!=null||x.end!=null||x.forfeit===true||x.auto)){ if(t<3) already=true; continue; } hit={m,i,b}; break; }
           if(hit||already) break; } }
       if(!hit){ if(!already&&isFin) miss++; continue; }
       const k=key(hit.m,hit.i), wt=String(o.winType||'').toUpperCase();
