@@ -717,7 +717,7 @@ window.MT_DB=(function(){
   let meetsIdx={}; let lastSummary=0;
   try{ if(MEET._idx) meetsIdx[MEET.id]={...MEET._idx,id:MEET.id,title:MEET.title,start:MEET.start,track:MEET.track,mats:MATS}; }catch(e){}
   function meetDoc(){ return {...(meetsIdx[MEET.id]||{}),id:MEET.id,title:MEET.title,start:MEET.start,mats:MATS,track:MEET.track,startWt:MEET.startWt||null,startAt:MEET.startAt||null,work:MEET.work||null,prior:MEET.prior||null,summary:(meetsIdx[MEET.id]||{}).summary||null,updatedAtMs:Date.now()}; }
-  function saveMeetDoc(){ if(window.MT_DB&&window.MT_NEEDPIN&&!window.MT_NEEDPIN()){ toast('View only: PIN needed to make changes'); return; } const d=meetDoc(); d.updatedAtMs=Date.now(); meetsIdx[MEET.id]=d; cacheMeet(); if(db) db.collection('meets').doc(MEET.id).set(d).catch(()=>{}); }
+  function saveMeetDoc(){ if(window.MT_DB&&window.MT_NEEDPIN&&!window.MT_NEEDPIN()){ toast('View only: PIN needed to make changes'); return; } const d={title:MEET.title,start:MEET.start,startWt:MEET.startWt||null,startAt:MEET.startAt||null,work:MEET.work||null,updatedAtMs:Date.now()}; meetsIdx[MEET.id]={...(meetsIdx[MEET.id]||{}),...d}; cacheMeet(); if(db) db.collection('meets').doc(MEET.id).update(d).catch(()=>{}); }  // never writes mats: a phone's copy of the roster can be stale
   function statsAll(m){ // whole-meet version of stats(): every timed bout on the mat
     const rows=onMat(m); let d=[],g=[];
     rows.forEach((r,k)=>{ const x=r.x; if(x.start!=null&&x.end!=null&&x.end>=x.start&&x.end-x.start<15) d.push(x.end-x.start);
@@ -1037,5 +1037,5 @@ window.MT_DB=(function(){
 })();
 </script>
 
-<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 3 5:55 PM</div>
+<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 3 6:05 PM</div>
 </body></html>
