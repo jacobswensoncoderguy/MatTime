@@ -33,10 +33,10 @@ body{background:var(--bg);color:var(--fg);font-family:var(--body);font-size:15px
   padding-block:0 40px;padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
 body::before{content:"";position:fixed;inset:0 0 auto;height:calc(env(safe-area-inset-top,0px) + 12px);z-index:6;background:linear-gradient(var(--fg) 0 env(safe-area-inset-top,0px),var(--bg) env(safe-area-inset-top,0px))}
 main{max-width:860px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
-body::after{content:"";position:fixed;left:50%;top:55%;width:min(140vw,760px);aspect-ratio:1;transform:translate(-50%,-50%);background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E %3Cg fill='none' stroke-linecap='round' stroke-linejoin='round' stroke-width='40'%3E %3Cg stroke='%233b74d1'%3E %3Cpath d='M150 232 L226 196'/%3E %3Cpath d='M150 232 L196 330'/%3E %3Cpath d='M196 330 L138 400'/%3E %3Cpath d='M196 330 L236 402'/%3E %3Cpath d='M176 222 L300 250'/%3E %3C/g%3E %3Cg stroke='%23e8553d'%3E %3Cpath d='M362 232 L286 196'/%3E %3Cpath d='M362 232 L316 330'/%3E %3Cpath d='M316 330 L374 400'/%3E %3Cpath d='M316 330 L276 402'/%3E %3Cpath d='M336 222 L214 262'/%3E %3C/g%3E %3C/g%3E %3Ccircle cx='222' cy='150' r='36' fill='%233b74d1'/%3E %3Ccircle cx='290' cy='150' r='36' fill='%23e8553d'/%3E %3C/svg%3E") center/contain no-repeat;opacity:.1;pointer-events:none;z-index:4}
+body::after{content:"";position:fixed;left:50%;top:55%;width:min(96vw,620px);aspect-ratio:1.6;transform:translate(-50%,-50%);background:url(logo.png?v=1) center/contain no-repeat;opacity:.12;pointer-events:none;z-index:4}
 
 .brand{display:flex;align-items:center;justify-content:center;gap:8px;padding:8px 0 10px;font-family:var(--display);font-weight:800;font-style:italic;font-size:30px;letter-spacing:.06em;text-transform:uppercase;line-height:1}
-.brand img{height:30px;width:auto}.brand .b1{color:#3b74d1}.brand .b2{color:#e8553d}
+.brand img{height:34px;width:auto}.brand .b1{color:#3b74d1}.brand .b2{color:#e8553d}
 button{font:inherit;cursor:pointer;border-radius:8px;min-height:40px;padding:8px 12px;font-weight:700;background:var(--panel);color:var(--fg);border:1px solid var(--line)}
 button:focus,input:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px}
 button:disabled{opacity:.45;cursor:default}
@@ -153,7 +153,7 @@ details.adv label{display:grid;gap:4px;font-size:12px;font-weight:700;color:var(
       <select id="track" hidden></select>
     </div>
   </header>
-  <div class="stickwrap"><div class="brand" role="banner"><img src="icon-192.png" alt="" aria-hidden="true"><span><span class="b1">Mat</span> <span class="b2">Time</span></span></div><section class="hdr" id="board">
+  <div class="stickwrap"><div class="brand" role="banner"><img src="logo.png?v=1" alt="" aria-hidden="true"><span><span class="b1">Mat</span> <span class="b2">Time</span></span></div><section class="hdr" id="board">
     <div class="big">
       <div class="upin"><div class="l">Up in</div><div class="n" id="upText">—</div><div class="l" id="upSub">bouts</div></div>
       <div class="win"><div class="who" id="boardLbl">—</div><div class="t" id="winText">—</div><div class="eta"><span id="etaLbl">Best guess</span> <b id="etaText">—</b></div></div>
@@ -1037,5 +1037,5 @@ window.MT_DB=(function(){
 })();
 </script>
 
-<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 3 5:30 PM</div>
+<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 3 5:50 PM</div>
 </body></html>
