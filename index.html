@@ -288,7 +288,7 @@ window.MT_DB=(function(){
   const flat=m=>MATS[m].sections.flatMap(s=>s.bouts);
   const key=(m,i)=>m+'-'+String(i+1).padStart(2,'0');
   // The wrestler GO NOW and the guess log are for (config/notify name, same as the server job). One source: only his rows are logged or pushed.
-  const BUILD='2026-12-06a'; let ALERT_NAME='Oliver Swenson', STALE=false;
+  const BUILD='2026-12-07b'; let ALERT_NAME='Oliver Swenson', STALE=false;
   const isAlertKey=k=>{ const j=String(k||'').lastIndexOf('-'); if(j<1) return false; const m=k.slice(0,j), b=MATS[m]?flat(m)[(+k.slice(j+1))-1]:null; return !!b&&(sameName(b[1],ALERT_NAME)||sameName(b[2],ALERT_NAME)); };
   const unkey=k=>[k.slice(0,2),+k.slice(3)-1];
   // Running order per mat: within each section, start at the meet's starting weight class (first bout with weight >= startWt), run to the top, then wrap to the lightest.
@@ -875,7 +875,7 @@ window.MT_DB=(function(){
         const firstWith=Object.keys(parsed).find(k=>parsed[k].sections.some(s=>s.bouts.length))||'m1';
         const doc={id,title:$('nm-title').value.trim()||('Meet '+id),start:$('nm-start').value||'16:30',startWt:+$('nm-startwt').value||null,drive:+$('nm-drive').value||null,venue:venue,startAt:ex?ex.startAt||null:null,work:ex?ex.work||null:null,mats:parsed,prior:pr,flo:[...new Set([...((($('nm-flo')||{}).value)||'').matchAll(/events\/([A-Za-z0-9]{10,})/g)].map(x=>x[1]))],track:ex?ex.track:(firstWith+'|0'),summary:ex?ex.summary||null:null,updatedAtMs:Date.now()};
         const findTrack=name=>{ for(const m of Object.keys(doc.mats)){ const i=doc.mats[m].sections.flatMap(s=>s.bouts).findIndex(b=>b[1]===name||b[2]===name); if(i>=0) return m+'|'+i; } return null; };
-        const keep=findTrack('Oliver Swenson'); if(keep) doc.track=keep;
+        const keep=findTrack(ALERT_NAME)||findTrack('Oliver Swenson')||(()=>{ const t=nmz(ALERT_NAME).split(' '), tf=t[0]||'', tl=t[t.length-1]||''; const hits=[]; for(const m of Object.keys(doc.mats)){ doc.mats[m].sections.flatMap(s=>s.bouts).forEach((b,i)=>{ [b[1],b[2]].forEach(x=>{ const w=nmz(x).split(' '), f=w[0]||'', l=w[w.length-1]||''; if(w.length>1&&tl&&lev(l,tl)<=1&&(lev(f,tf)<=1||(f.length===1&&f===tf[0]))) hits.push(m+'|'+i); }); }); } return hits.length===1?hits[0]:null; })(); if(keep) doc.track=keep;   // a near-spelling of the alert wrestler (one match only) still sets the tracked row, so the server's GO NOW points at his bout
         if(!db){ $('nm-preview').textContent='Sign in to save a meet.'; toast('Not signed in'); return; }
         t.disabled=true; t.textContent='Saving…';
         try{ await db.collection('meets').doc(id).set(doc); meetsIdx[id]=doc; if(!ex) await db.collection('config').doc('current').set({id,updatedAtMs:Date.now()}); }
@@ -1085,5 +1085,5 @@ window.MT_DB=(function(){
 })();
 </script>
 
-<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 7 8:55 AM</div>
+<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 7 11:40 AM</div>
 </body></html>
