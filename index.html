@@ -288,7 +288,7 @@ window.MT_DB=(function(){
   const flat=m=>MATS[m].sections.flatMap(s=>s.bouts);
   const key=(m,i)=>m+'-'+String(i+1).padStart(2,'0');
   // The wrestler GO NOW and the guess log are for (config/notify name, same as the server job). One source: only his rows are logged or pushed.
-  const BUILD='2026-12-04a'; let ALERT_NAME='Oliver Swenson', STALE=false;
+  const BUILD='2026-12-06a'; let ALERT_NAME='Oliver Swenson', STALE=false;
   const isAlertKey=k=>{ const j=String(k||'').lastIndexOf('-'); if(j<1) return false; const m=k.slice(0,j), b=MATS[m]?flat(m)[(+k.slice(j+1))-1]:null; return !!b&&(sameName(b[1],ALERT_NAME)||sameName(b[2],ALERT_NAME)); };
   const unkey=k=>[k.slice(0,2),+k.slice(3)-1];
   // Running order per mat: within each section, start at the meet's starting weight class (first bout with weight >= startWt), run to the top, then wrap to the lightest.
@@ -393,7 +393,11 @@ window.MT_DB=(function(){
     const sl=steps.map(x=>x.s).sort((x,y)=>x-y); const med=sl.length?(sl[Math.floor((sl.length-1)/2)]+sl[Math.floor(sl.length/2)])/2:dt/dp;
     const keep=steps.filter(x=>x.s<=Math.max(3*med,1.5)||x.dt-med*x.dp<12); const kt=keep.reduce((q,x)=>q+x.dt,0), kp=keep.reduce((q,x)=>q+x.dp,0);
     const pr0=(MEET.prior&&MEET.prior.all)?(MEET.prior.all.dur+MEET.prior.all.gap):5.7; const raw=Math.min(6.5,Math.max(2,kp>0?kt/kp:dt/dp)); const n=kp>0?kp:dp;
-    return (raw*n+pr0*2)/(n+2);   // lean on history until many bouts have been measured
+    // History outweighs the last few results: one bout runs 1 to 8 min (pins vs decisions, about 2.7 min either way), while whole nights differ by only about 0.5 min a row,
+    // so 7 recent rows are noisier than the meets on file. Each mat-night on file counts as 2.5 timed rows, up to 20 (4 meets). History's mat + setup is per bout;
+    // sheet rows include forfeits and scratches, so a row runs about 0.9 of it (Nov 12 to Dec 3: 0.74 to 1.02, mean 0.9). Replayed on Nov 5 to Dec 3 before shipping.
+    const pa=(MEET.prior&&MEET.prior.all)||null; const K=(pa&&pa.n)?Math.max(2,Math.min(20,2.5*pa.n)):2; const p1=pa?pr0*0.9:pr0;
+    return (raw*n+p1*K)/(n+K);
   }
   function matModel(m,r0){
     let st=stats(m); let dur,gap; const fp=floPace(m), anyFlo=flat(m).some((b,i)=>(state[key(m,i)]||{}).flo);
