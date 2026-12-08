@@ -838,6 +838,23 @@ window.MT_DB=(function(){
     });
     return out;
   }
+  // Photo reader: the server's read-sheet function sends the photos to an AI vision model and gets back every bout row.
+  // Sections labelled JV / Varsity / a mat number go to the mat with that name or number; anything else goes to the mat whose photo button was used.
+  async function readCloud(files,target,say){
+    say('Reading '+files.length+' photo'+(files.length===1?'':'s')+'… (about 10–30 s)');
+    const toJpeg=f=>new Promise((res,rej)=>{ const u=URL.createObjectURL(f); const im=new Image(); im.onload=()=>{ const k=Math.min(1,2200/Math.max(im.width,im.height)); const c=document.createElement('canvas'); c.width=Math.round(im.width*k); c.height=Math.round(im.height*k); c.getContext('2d').drawImage(im,0,0,c.width,c.height); URL.revokeObjectURL(u); res(c.toDataURL('image/jpeg',0.85).split(',')[1]); }; im.onerror=()=>{ URL.revokeObjectURL(u); rej(new Error('could not open the photo')); }; im.src=u; });
+    const images=[]; for(const f of files) images.push({mime:'image/jpeg',data:await toJpeg(f)});
+    const c=window.MT_CONFIG; const r=await fetch(c.url+'/functions/v1/read-sheet',{method:'POST',headers:{'Content-Type':'application/json',apikey:c.key},body:JSON.stringify({images,home:'Eagle'})});
+    const d=await r.json().catch(()=>({}));
+    if(d.error==='no_key') throw new Error('the photo reader is not switched on yet: its AI key is missing');
+    if(!r.ok||!d.sections) throw new Error(d.message||d.error||('server '+r.status));
+    const areas=[...document.querySelectorAll('textarea[id^="nm-m"]')].map((el,i)=>{ const id=el.id.slice(3); const nm=((MATS&&MATS[id]&&MATS[id].name)||'').toLowerCase(); return {el,id,nm,n:String(i+1)}; });
+    const pick=s=>{ const L=(s.label||'').toLowerCase().replace('junior varsity','jv'); return (s.mat&&areas.find(a=>a.n===String(s.mat).replace(/\D/g,'')))||areas.find(a=>a.nm&&L&&(a.nm===L||a.nm.includes(L)||L.includes(a.nm)))||areas.find(a=>a.el.id===target)||areas[0]; };
+    const out=new Map(); let rows=0; const unsure=[];
+    d.sections.forEach(s=>{ const a=pick(s); if(!a) return; const ls=out.get(a)||[]; ls.push('## '+(s.label||'Bouts')); (s.bouts||[]).forEach(b=>{ rows++; if(b.unsure) unsure.push(String(b.weight||'')+' '+((b.home||'?')+' v '+(b.opponent||'?'))); ls.push(String(b.weight||'').trim()+'  '+(b.home||'').trim()+' | '+(b.opponent||'').trim()); }); out.set(a,ls); });
+    out.forEach((ls,a)=>{ a.el.value=ls.join('\n'); });
+    say('Read '+rows+' bouts from '+files.length+' photo'+(files.length===1?'':'s')+' into '+[...out.keys()].map(a=>(MATS&&MATS[a.id]&&MATS[a.id].name)||('Mat '+a.n)).join(' and ')+'.'+(unsure.length?' Hard to read, check before you Save: '+unsure.join('; ')+'.':' Look them over, then Save.'));
+  }
   async function ocrLocal(files,target,say){
     say('Loading the photo reader… (first time only, ~10 s)'); const T=await loadTess(); let fi=0;
     const worker=await T.createWorker('eng',1,{logger:m=>{ if(m.status==='recognizing text') say('Reading photo '+(fi+1)+' of '+files.length+'… '+Math.round(m.progress*100)+'%'); }});
@@ -886,7 +903,7 @@ window.MT_DB=(function(){
     const prev=()=>{ const n=+$('nm-nmats').value; const parts=[]; for(let q=1;q<=n;q++){ const el=$('nm-m'+q); if(!el) continue; const a=parseRoster(el.value); parts.push('Mat '+q+' '+a.reduce((x,s)=>x+s.bouts.length,0)+' bouts / '+a.length+' section'+(a.length===1?'':'s')); } $('nm-preview').textContent='Parsed: '+parts.join(' · '); };
     const ocr=async(fileInput,target)=>{
       const files=[...fileInput.files||[]]; if(!files.length) return;
-      const sample=window.claude?await window.claude.use?.('sample'):null; if(!sample){ fileInput.disabled=true; try{ await ocrLocal(files,target,(m)=>{ $('nm-ocr').textContent=m; }); prev(); }catch(e){ $('nm-ocr').textContent='Photo read failed ('+(e.message||e)+'); try a sharper photo or type it.'; } fileInput.disabled=false; fileInput.value=''; return; }
+      const sample=window.claude?await window.claude.use?.('sample'):null; if(!sample){ fileInput.disabled=true; try{ await readCloud(files,target,(m)=>{ $('nm-ocr').textContent=m; }); prev(); }catch(e){ $('nm-ocr').textContent='Photo read failed ('+(e.message||e)+'). Try again, or type the sheet.'; } fileInput.disabled=false; fileInput.value=''; return; }
       $('nm-ocr').textContent='Reading '+files.length+' photo'+(files.length===1?'':'s')+'… (10–60 s)'; fileInput.disabled=true;
       const prompt='These photos are a middle-school wrestling dual-meet bout sheet, one or more pages in order. Transcribe EVERY row into exactly this text format, nothing else:\n'
         +'## <section label>   (a line like this whenever the sheet shows a heading such as Varsity, Junior Varsity, JV, or a new table; if there is no heading use "## Bouts")\n'
@@ -1085,5 +1102,5 @@ window.MT_DB=(function(){
 })();
 </script>
 
-<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 7 11:40 AM</div>
+<div style="text-align:center;font-size:11px;opacity:.5;padding:8px">build Dec 8 4:20 PM</div>
 </body></html>
